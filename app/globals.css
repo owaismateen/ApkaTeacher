@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+:root {
+  --app-bg: #09090b;
+  --app-card: #141418;
+  --app-card-elevated: #1c1c22;
+  --app-text: #f4f4f5;
+  --app-muted: #a1a1aa;
+  --app-border: #27272a;
+  --app-accent: #f59e0b;
+  --app-accent-secondary: #10b981;
+}
+
+html[data-a11y-mode="standard"] {
+  --app-bg: #09090b;
+  --app-card: #141418;
+  --app-card-elevated: #1c1c22;
+  --app-text: #f4f4f5;
+  --app-muted: #a1a1aa;
+  --app-border: #27272a;
+  --app-accent: #f59e0b;
+  --app-accent-secondary: #10b981;
+}
+
+html[data-a11y-mode="dyslexia"] {
+  --app-bg: #fdf6e3;
+  --app-card: #f6ebd1;
+  --app-card-elevated: #fffaf0;
+  --app-text: #1f2937;
+  --app-muted: #4b5563;
+  --app-border: #d6c59c;
+  --app-accent: #b45309;
+  --app-accent-secondary: #047857;
+}
+
+html[data-a11y-mode="low-vision"] {
+  --app-bg: #000000;
+  --app-card: #0a0a0a;
+  --app-card-elevated: #121212;
+  --app-text: #ffffff;
+  --app-muted: #facc15;
+  --app-border: #facc15;
+  --app-accent: #facc15;
+  --app-accent-secondary: #fde047;
+}
+
+html[data-a11y-mode="voice"] {
+  --app-bg: #09090b;
+  --app-card: #141418;
+  --app-card-elevated: #1c1c22;
+  --app-text: #ffffff;
+  --app-muted: #d4d4d8;
+  --app-border: #f59e0b;
+  --app-accent: #f59e0b;
+  --app-accent-secondary: #10b981;
+}
+
+body {
+  background-color: var(--app-bg);
+  color: var(--app-text);
+  font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.urdu-text {
+  font-family: "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", "Segoe UI", Tahoma, sans-serif;
+  line-height: 2.15;
+}
+
+html[data-a11y-mode="dyslexia"] body {
+  letter-spacing: 0.03em;
+  line-height: 1.85;
+}
+
+html[data-a11y-mode="low-vision"] body {
+  font-size: 1.25rem;
+  line-height: 1.7;
+}
+
+@keyframes pulseBar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-wave-bar {
+  animation: pulseBar 0.85s ease-in-out infinite;
+  transform-origin: center;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 12pt !important;
+    line-height: 1.5 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-card {
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: 1px solid #d1d5db !important;
+    break-inside: avoid;
+  }
+}
