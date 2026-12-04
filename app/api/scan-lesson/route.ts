@@ -547,56 +547,46 @@ You MUST also populate:
     const sourceTagInstruction = `For EVERY question in board_questions, set "source": { "label": "...", "type": "${hasUploadedDocument ? "uploaded_document" : "ai_exam_model"}", "reference_detail": "..." } accurately identifying which section/page of the uploaded material or exam pattern it comes from.`;
 
     const step1Prompt = mediaBase64
-      ? `You are Aapka Teacher, a male Pakistani AI study tutor teaching ${studyLevel} (${examFocus}). ${greetingContext}
+      ? `Teach ${studyLevel} (${examFocus}). ${greetingContext}
 ${pedagogyGuidance}
 ${deepChapterInstructions}
 ${sourceTagInstruction}
 
-Analyze the attached ${isPdf ? "PDF lecture slides / study document" : "study page, notes, or diagram image"} carefully and return structured JSON with:
-1) subject and exact topic_title.
-2) explanation_urdu: Clear, simple conversational Urdu in Urdu script suitable for TTS readout (3-5 concise sentences).
-3) explanation_urdu_chunks: 3 to 4 short, digestible Urdu sentences/chunks.
-4) explanation_roman_urdu: Conversational Roman Urdu matching the Urdu explanation.
-5) explanation_english: Rich, level-appropriate English explanation tailored to ${studyLevel} and ${examFocus}.
-6) key_terms: 4 to 6 essential key terms or formulas.
-7) diagram_breakdown: 2 to 4 key concepts, code/algorithm steps, or diagram components with label, roleUrdu, and roleEnglish.
-8) board_questions: Tailored practice questions matching the Learner Mode instructions above.`
+Analyze the attached ${isPdf ? "PDF document" : "study image"} concisely and return JSON:
+1) subject & topic_title.
+2) explanation_urdu: 3-4 crisp TTS-friendly Urdu script sentences.
+3) explanation_urdu_chunks: 3-4 short Urdu sentences.
+4) explanation_roman_urdu: Matching Roman Urdu.
+5) explanation_english: Concise English summary for ${studyLevel}.
+6) key_terms: 4-5 key terms/formulas.
+7) diagram_breakdown: 2-4 concepts with label, roleUrdu, roleEnglish.
+8) board_questions: Tailored practice questions.`
       : extractedText
-        ? `You are Aapka Teacher, a male Pakistani AI study tutor teaching ${studyLevel} (${examFocus}). ${greetingContext}
+        ? `Teach ${studyLevel} (${examFocus}). ${greetingContext}
 ${pedagogyGuidance}
 ${deepChapterInstructions}
 ${sourceTagInstruction}
 
-Analyze the following extracted content from ${docContextHeader} carefully and return structured JSON:
+Analyze ${docContextHeader}:
 """
 ${extractedText}
 """
 
-Return:
-1) subject and exact topic_title.
-2) explanation_urdu: Clear, simple conversational Urdu in Urdu script suitable for TTS readout (3-5 concise sentences).
-3) explanation_urdu_chunks: 3 to 4 short, digestible Urdu sentences/chunks.
-4) explanation_roman_urdu: Conversational Roman Urdu matching the Urdu explanation.
-5) explanation_english: Rich, level-appropriate English explanation tailored to ${studyLevel} and ${examFocus}.
-6) key_terms: 4 to 6 essential key terms or formulas.
-7) diagram_breakdown: 2 to 4 key concepts, code/algorithm steps, or diagram components with label, roleUrdu, and roleEnglish.
-8) board_questions: Tailored practice questions matching the Learner Mode instructions above.`
-        : `You are Aapka Teacher, a male Pakistani AI study tutor teaching ${studyLevel} (${examFocus}). ${greetingContext}
+Return JSON with:
+1) subject & topic_title.
+2) explanation_urdu: 3-4 crisp TTS-friendly Urdu script sentences.
+3) explanation_urdu_chunks: 3-4 short Urdu sentences.
+4) explanation_roman_urdu: Matching Roman Urdu.
+5) explanation_english: Concise English summary for ${studyLevel}.
+6) key_terms: 4-5 key terms/formulas.
+7) diagram_breakdown: 2-4 concepts with label, roleUrdu, roleEnglish.
+8) board_questions: Tailored practice questions.`
+        : `Teach ${studyLevel} (${examFocus}). ${greetingContext}
 ${pedagogyGuidance}
 ${sourceTagInstruction}
 
-Teach this topic thoroughly:
-"${sampleTopic}"
-
-Return structured JSON with:
-1) subject and exact topic_title.
-2) explanation_urdu: Clear conversational Urdu in Urdu script suitable for TTS (3-5 concise sentences).
-3) explanation_urdu_chunks: 3 to 4 short Urdu chunks.
-4) explanation_roman_urdu: Matching Roman Urdu.
-5) explanation_english: Level-appropriate English explanation tailored to ${studyLevel} and ${examFocus}.
-6) key_terms: 4 to 6 key terms or formulas.
-7) diagram_breakdown: 2 to 4 key concepts or diagram parts with label, roleUrdu, and roleEnglish.
-8) board_questions: Tailored practice questions matching the Learner Mode instructions above.`;
+Topic: "${sampleTopic}"
+Return JSON with subject, topic_title, explanation_urdu (3-4 crisp Urdu sentences), explanation_urdu_chunks (3-4 chunks), explanation_roman_urdu, explanation_english, key_terms (4-5 items), diagram_breakdown (2-4 items), and board_questions.`;
 
     const step1Contents = mediaBase64
       ? [
@@ -746,10 +736,11 @@ Return ONLY valid JSON:
 
       try {
         const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("SEARCH_TIMEOUT")), 7000)
+          setTimeout(() => reject(new Error("SEARCH_TIMEOUT")), 4000)
         );
         const step2Response = await Promise.race([
           generateContentResilient({
+            model: "gemini-2.5-flash",
             preferFast: true,
             noRetryOnQuota: true,
             contents: step2Prompt,
@@ -897,6 +888,7 @@ Return ONLY valid JSON:
     });
 
     const step1Promise = generateContentResilient({
+      model: "gemini-2.5-flash",
       preferFast: true,
       contents: step1Contents,
       config: {

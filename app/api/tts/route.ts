@@ -161,29 +161,36 @@ async function synthesizeWithGoogleTts(
   }
 }
 
+function sanitizeTtsInput(raw: string): string {
+  return raw
+    .replace(
+      /^Read the following (?:Pakistani Urdu lesson|English) text aloud[\s\S]*?:\s*/i,
+      ""
+    )
+    .trim();
+}
+
 async function synthesizeWithGeminiTts(
   text: string,
-  lang: string,
-  emotion: TeacherEmotion,
-  speedMultiplier: number
+  _lang: string,
+  _emotion: TeacherEmotion,
+  _speedMultiplier: number
 ): Promise<{ audioBase64: string; mimeType: string } | null> {
   if (!process.env.GEMINI_API_KEY) {
     return null;
   }
 
   const ai = getGeminiClient();
-  const { deliveryCue } = getProsodyForEmotion(emotion, speedMultiplier);
-
-  const speechPrompt =
-    lang === "en"
-      ? `Read the following English text aloud clearly in a ${deliveryCue} male teacher voice without adding any extra words:\n${text}`
-      : `Read the following Pakistani Urdu lesson text aloud naturally in a ${deliveryCue} Pakistani Urdu male teacher voice (pronounce Urdu script and any English scientific terms accurately, with natural pauses between sentences, without adding extra words):\n${text}`;
+  const cleanText = sanitizeTtsInput(text);
+  if (!cleanText) {
+    return null;
+  }
 
   for (const model of GEMINI_TTS_MODELS) {
     try {
       const response = await ai.models.generateContent({
         model,
-        contents: speechPrompt,
+        contents: cleanText,
         config: {
           responseModalities: ["AUDIO"],
           speechConfig: {
@@ -237,7 +244,8 @@ export async function POST(request: NextRequest) {
       emotion?: string;
       speed?: number;
     };
-    const text = typeof body.text === "string" ? body.text.trim() : "";
+    const rawText = typeof body.text === "string" ? body.text.trim() : "";
+    const text = sanitizeTtsInput(rawText);
 
     if (!text) {
       return NextResponse.json(

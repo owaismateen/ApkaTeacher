@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
+  ArrowRight,
   BookOpenCheck,
   Camera,
   CheckCircle2,
@@ -13,8 +14,6 @@ import {
   Database,
   Download,
   ExternalLink,
-  Eye,
-  EyeOff,
   FileImage,
   FileText,
   Gauge,
@@ -33,6 +32,7 @@ import {
   Sigma,
   Sparkles,
   Upload,
+  UploadCloud,
   Video,
   Volume2,
   X,
@@ -41,6 +41,9 @@ import { formatStudyLevelLabel } from "@/components/AccessibilityBar";
 import { useAccessibility } from "@/components/AccessibilityProvider";
 import { AskTeacherPanel } from "@/components/AskTeacherPanel";
 import { TtsSpeakingWave } from "@/components/AudioVisualizer";
+import { FocusGuardBanner } from "@/components/FocusGuardBanner";
+import { useStudyFocusGuard } from "@/hooks/useStudyFocusGuard";
+import { audioController } from "@/lib/audioController";
 import {
   formatFileSize,
   parseStudyDocument,
@@ -57,6 +60,7 @@ import {
   type SamplePresetKey,
 } from "@/lib/samplePages";
 import type {
+  BoardQuestion,
   CheckWorkResult,
   ScanLessonResult,
   TtsPlaybackSpeed,
@@ -112,7 +116,7 @@ function highlightKeyTerms(text: string, terms: string[]) {
           className="rounded px-1.5 py-0.5 font-semibold"
           style={{
             backgroundColor: "var(--app-accent)",
-            color: "#09090B",
+            color: "#101010",
           }}
         >
           {part}
@@ -127,7 +131,7 @@ function compressImageDataUrl(rawDataUrl: string): Promise<string> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const maxDim = 896;
+      const maxDim = 768;
       const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(img.width * scale));
@@ -138,11 +142,151 @@ function compressImageDataUrl(rawDataUrl: string): Promise<string> {
         return;
       }
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL("image/jpeg", 0.72));
+      resolve(canvas.toDataURL("image/jpeg", 0.65));
     };
     img.onerror = () => resolve(rawDataUrl);
     img.src = rawDataUrl;
   });
+}
+
+function extractQuestionOptions(q: BoardQuestion): {
+  promptText: string;
+  options: string[];
+} {
+  if (Array.isArray(q.options) && q.options.length >= 2) {
+    return {
+      promptText: q.question,
+      options: q.options.map((opt) => opt.trim()).filter(Boolean),
+    };
+  }
+  const normalized = (q.question || "").replace(/\r\n/g, "\n");
+  const optionRegex = /(?:^|\n|\s)(?:\(?([A-Da-d])\)|\b([A-Da-d])\.)\s+([^\n]+)/g;
+  const matches = Array.from(normalized.matchAll(optionRegex));
+  if (matches.length >= 2) {
+    const firstIndex = matches[0].index ?? normalized.length;
+    const promptText = normalized.slice(0, firstIndex).trim() || normalized;
+    const options = matches.map((m) => m[3].trim()).filter(Boolean);
+    if (options.length >= 2) {
+      return { promptText, options };
+    }
+  }
+  return { promptText: q.question, options: [] };
+}
+
+function isOptionCorrect(
+  optionText: string,
+  optionIdx: number,
+  answerText: string
+): boolean {
+  const cleanAnswer = (answerText || "").trim().toLowerCase();
+  const cleanOpt = optionText.trim().toLowerCase();
+  if (!cleanAnswer || !cleanOpt) {
+    return false;
+  }
+  const letter = String.fromCharCode(97 + optionIdx);
+  const letterPrefixRegex = new RegExp(
+    `^(?:option\\s+)?\\(?${letter}\\)?(?:[).:\\s-]|$)`,
+    "i"
+  );
+  if (letterPrefixRegex.test(cleanAnswer)) {
+    return true;
+  }
+  if (cleanAnswer === cleanOpt || cleanAnswer.includes(cleanOpt)) {
+    return true;
+  }
+  return false;
+}
+
+interface VerifiedResourceItem {
+  title: string;
+  url: string;
+  domain: string;
+  badge: "YouTube" | "Article" | "Docs";
+  description: string;
+}
+
+function parseValidResourceUrl(rawUrl?: string): {
+  url: string;
+  domain: string;
+} | null {
+  const trimmed = (rawUrl || "").trim();
+  if (!trimmed) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    const domain = parsed.hostname.replace(/^www\./i, "");
+    if (!domain || !domain.includes(".")) {
+      return null;
+    }
+    return { url: parsed.toString(), domain };
+  } catch {
+    return null;
+  }
+}
+
+function buildVerifiedResourcesList(
+  resources: ScanLessonResult["externalResources"]
+): VerifiedResourceItem[] {
+  if (!resources) {
+    return [];
+  }
+  const items: VerifiedResourceItem[] = [];
+  const seen = new Set<string>();
+
+  for (const vid of resources.youtube_videos || []) {
+    const parsed = parseValidResourceUrl(vid.url);
+    if (!parsed || seen.has(parsed.url)) {
+      continue;
+    }
+    seen.add(parsed.url);
+    items.push({
+      title: vid.title?.trim() || "YouTube Video Lesson",
+      url: parsed.url,
+      domain: vid.channel_or_source?.trim() || parsed.domain,
+      badge: "YouTube",
+      description: vid.timestamp_or_focus_guide?.[0]?.trim() || "",
+    });
+  }
+
+  for (const disc of resources.community_discussions || []) {
+    const parsed = parseValidResourceUrl(disc.url);
+    if (!parsed || seen.has(parsed.url)) {
+      continue;
+    }
+    seen.add(parsed.url);
+    items.push({
+      title: disc.title?.trim() || "Student Discussion",
+      url: parsed.url,
+      domain: parsed.domain,
+      badge: "Article",
+      description: disc.summary?.trim() || "",
+    });
+  }
+
+  for (const site of resources.study_websites || []) {
+    const parsed = parseValidResourceUrl(site.url);
+    if (!parsed || seen.has(parsed.url)) {
+      continue;
+    }
+    seen.add(parsed.url);
+    const isDocs =
+      /docs|wiki|khan|ncert|openstax|libretexts|geeksforgeeks|mdn/i.test(
+        `${parsed.domain} ${site.title || ""}`
+      );
+    items.push({
+      title: site.title?.trim() || "Study Reference",
+      url: parsed.url,
+      domain: site.domain?.trim() || parsed.domain,
+      badge: isDocs ? "Docs" : "Article",
+      description: site.why_useful?.trim() || "",
+    });
+  }
+
+  return items;
 }
 
 function buildCheckSpeechText(result: CheckWorkResult): string {
@@ -175,25 +319,29 @@ export function ScanLearnTab({
   } = useAccessibility();
 
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
-  const imageUploadInputRef = useRef<HTMLInputElement | null>(null);
-  const docUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const unifiedFileInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+
+  const [isDragOver, setIsDragOver] = useState(false);
 
   const [selectedFile, setSelectedFile] = useState<SelectedFileMeta | null>(
     null
   );
   const [parsingStatus, setParsingStatus] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [scanError, setScanError] = useState<string | null>(null);
   const [urduScriptMode, setUrduScriptMode] = useState<"urdu" | "roman">("urdu");
   const [openAnswers, setOpenAnswers] = useState<Record<number, boolean>>({
     0: true,
   });
+  const [selectedOptions, setSelectedOptions] = useState<Record<string, number>>({});
   const [isLiveCameraOpen, setIsLiveCameraOpen] = useState(false);
 
   const [problemStatement, setProblemStatement] = useState("");
   const [solutionText, setSolutionText] = useState("");
+  const [typedTopic, setTypedTopic] = useState("");
   const [revealedSteps, setRevealedSteps] = useState<Record<number, boolean>>(
     {}
   );
@@ -208,7 +356,37 @@ export function ScanLearnTab({
   const isDyslexia = mode === "dyslexia";
   const isVoice = mode === "voice";
 
+  const focusGuard = useStudyFocusGuard({
+    isActive: Boolean(activeLesson || activeCheckResult),
+    isBusy: isScanning || Boolean(parsingStatus),
+    isTeacherSpeaking: isSpeaking,
+    turnKey: activeLesson
+      ? activeLesson.topicTitle
+      : activeCheckResult
+        ? activeCheckResult.topic_title
+        : "idle",
+    speakAlert: (alertText, emotion) => speakText(alertText, "ur", { emotion }),
+    prefetchAlert: (alertText, emotion) =>
+      prefetchText(alertText, "ur", { emotion }),
+    onBeforeAlertSpeak: () => {
+      audioController.stop();
+    },
+  });
+
+  useEffect(() => {
+    if (!isScanning && !parsingStatus) {
+      setElapsedSeconds(0);
+      return;
+    }
+    setElapsedSeconds(0);
+    const timer = window.setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isScanning, parsingStatus]);
+
   const stopCameraStream = useCallback(() => {
+    audioController.stop();
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -218,6 +396,7 @@ export function ScanLearnTab({
 
   useEffect(() => {
     return () => {
+      audioController.stop();
       stopCameraStream();
     };
   }, [stopCameraStream]);
@@ -243,6 +422,7 @@ export function ScanLearnTab({
         return;
       }
 
+      audioController.stop();
       setScanError(null);
       setIsScanning(true);
       announce("Analyzing study material and preparing personalized Urdu summary.");
@@ -318,6 +498,7 @@ export function ScanLearnTab({
         return;
       }
 
+      audioController.stop();
       setScanError(null);
       setIsScanning(true);
       setRevealedSteps({});
@@ -370,15 +551,7 @@ export function ScanLearnTab({
     [announce, isVoice, onCheckWorkReady, prefetchText, speakText, student]
   );
 
-  const handleImageFileSelected = async (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) {
-      return;
-    }
-
+  const processImageFile = async (file: File) => {
     const allowedImageTypes = ["image/jpeg", "image/png", "image/webp"];
     if (
       file.type &&
@@ -429,15 +602,7 @@ export function ScanLearnTab({
     reader.readAsDataURL(file);
   };
 
-  const handleDocumentFileSelected = async (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) {
-      return;
-    }
-
+  const processDocumentFile = async (file: File) => {
     setScanError(null);
     setParsingStatus("Preparing document...");
 
@@ -497,6 +662,44 @@ export function ScanLearnTab({
     }
   };
 
+  const handleAnyFileSelected = async (file: File) => {
+    const isImage =
+      file.type.startsWith("image/") ||
+      /\.(jpe?g|png|webp)$/i.test(file.name);
+    if (isImage) {
+      await processImageFile(file);
+    } else {
+      await processDocumentFile(file);
+    }
+  };
+
+  const handleImageFileSelected = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    await processImageFile(file);
+  };
+
+  const handleUnifiedFileInputChange = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    await handleAnyFileSelected(file);
+  };
+
+  const handleDrop = async (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setIsDragOver(false);
+    if (isBusy) return;
+    const file = event.dataTransfer.files?.[0];
+    if (!file) return;
+    await handleAnyFileSelected(file);
+  };
+
   const handleSamplePreset = (key: SamplePresetKey) => {
     const preset = SAMPLE_PRESETS[key];
     const generatedImage = createSampleTextbookImage(key);
@@ -544,7 +747,19 @@ export function ScanLearnTab({
     });
   };
 
+  const handleTypedTopicSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = typedTopic.trim();
+    if (!cleaned) {
+      setScanError("Please type a topic or question you want to understand.");
+      return;
+    }
+    setSelectedFile(null);
+    void runScan({ sampleTopic: cleaned });
+  };
+
   const openLiveCamera = async () => {
+    audioController.stop();
     if (
       typeof navigator === "undefined" ||
       !navigator.mediaDevices?.getUserMedia
@@ -577,7 +792,7 @@ export function ScanLearnTab({
     }
     const rawW = video.videoWidth || 1280;
     const rawH = video.videoHeight || 720;
-    const maxDim = 896;
+    const maxDim = 768;
     const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
 
     const canvas = document.createElement("canvas");
@@ -588,7 +803,7 @@ export function ScanLearnTab({
       return;
     }
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.65);
     stopCameraStream();
     setSelectedFile({
       badge: "IMAGE",
@@ -610,6 +825,7 @@ export function ScanLearnTab({
 
   const handleToggleAudio = useCallback(() => {
     if (isSpeaking) {
+      audioController.stop();
       stopSpeaking();
       return;
     }
@@ -668,7 +884,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
     const hasAudioContent =
       (scanMode === "explain" && Boolean(activeLesson)) ||
       (scanMode === "check" && Boolean(activeCheckResult));
-    if (!isVoice || !hasAudioContent) {
+    if (!isVoice && !isSpeaking) {
       return;
     }
     const onKeyDown = (e: KeyboardEvent) => {
@@ -677,36 +893,62 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
         target &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
           target.isContentEditable)
       ) {
         return;
       }
       if (e.code === "Space") {
         e.preventDefault();
-        handleToggleAudio();
+        e.stopPropagation();
+        if (target && target.tagName === "BUTTON") {
+          target.blur();
+        }
+        if (isSpeaking) {
+          audioController.stop();
+          stopSpeaking();
+          return;
+        }
+        if (hasAudioContent) {
+          handleToggleAudio();
+          return;
+        }
+        if (isVoice) {
+          void speakText(
+            "سبق سننے کے لیے کوئی تصویر اپ لوڈ کریں یا ٹاپک لکھیں۔",
+            "ur"
+          );
+        }
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeCheckResult, activeLesson, handleToggleAudio, isVoice, scanMode]);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [
+    activeCheckResult,
+    activeLesson,
+    handleToggleAudio,
+    isSpeaking,
+    isVoice,
+    scanMode,
+    speakText,
+    stopSpeaking,
+  ]);
 
-  const cardClass = `rounded-2xl p-4 sm:p-5 ${
-    isLowVision ? "border-4 border-[#FACC15]" : "border"
-  }`;
+  const cardClass = "rounded-[25px] border-2 p-5 sm:p-7";
 
   const verdictBadgeMeta = (verdict: CheckWorkResult["verdict"]) => {
     if (verdict === "correct") {
       return {
         label: "All Correct",
         bg: "#10B981",
-        text: "#09090B",
+        text: "#101010",
       };
     }
     if (verdict === "partially_correct") {
       return {
         label: "Almost There",
         bg: "#F59E0B",
-        text: "#09090B",
+        text: "#101010",
       };
     }
     return {
@@ -719,63 +961,78 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
   const isBusy = isScanning || Boolean(parsingStatus);
 
   return (
-    <div className="space-y-5">
-      <div
-        role="tablist"
-        aria-label="Study Mode Toggle"
-        className={`grid grid-cols-2 gap-2 rounded-2xl p-1.5 ${
-          isLowVision ? "border-4 border-[#FACC15]" : "border"
-        }`}
-        style={{
-          backgroundColor: "var(--app-card)",
-          borderColor: "var(--app-border)",
-        }}
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={scanMode === "explain"}
-          onClick={() => {
-            setScanError(null);
-            onScanModeChange("explain");
-            announce("Explain This Topic mode selected.");
-          }}
-          className={`flex items-center justify-center gap-2 rounded-xl px-3 py-3 text-xs font-bold transition sm:text-sm ${
-            isLowVision || isVoice ? "min-h-[56px] text-base" : ""
-          }`}
+    <div className="space-y-6">
+      <FocusGuardBanner
+        alert={focusGuard.activeAlert}
+        onDismiss={focusGuard.dismissAlert}
+      />
+      <div className="no-scrollbar flex items-center justify-between gap-2 overflow-x-auto pb-1 sm:pb-0">
+        <div
+          role="tablist"
+          aria-label="Study Mode Toggle"
+          className="inline-flex shrink-0 items-center gap-1 rounded-[25px] border-2 p-1"
           style={{
-            backgroundColor:
-              scanMode === "explain" ? "var(--app-accent)" : "transparent",
-            color: scanMode === "explain" ? "#09090B" : "var(--app-text)",
+            backgroundColor: "var(--app-card)",
+            borderColor: "var(--app-border)",
           }}
         >
-          <Sparkles className="h-4 w-4 shrink-0" />
-          <span>Explain This Topic</span>
-        </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={scanMode === "explain"}
+            onClick={() => {
+              audioController.stop();
+              setScanError(null);
+              onScanModeChange("explain");
+              announce("Explain This Topic mode selected.");
+            }}
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] px-4 text-sm font-medium transition"
+            style={{
+              backgroundColor:
+                scanMode === "explain" ? "var(--app-accent)" : "transparent",
+              color: scanMode === "explain" ? "#101010" : "var(--app-text)",
+            }}
+          >
+            <Sparkles className="h-4 w-4 shrink-0" strokeWidth={2} />
+            <span>Explain Topic</span>
+          </button>
 
-        <button
-          type="button"
-          role="tab"
-          aria-selected={scanMode === "check"}
-          onClick={() => {
-            setScanError(null);
-            onScanModeChange("check");
-            announce("Check My Work mistake detector mode selected.");
-          }}
-          className={`flex items-center justify-center gap-2 rounded-xl px-3 py-3 text-xs font-bold transition sm:text-sm ${
-            isLowVision || isVoice ? "min-h-[56px] text-base" : ""
-          }`}
-          style={{
-            backgroundColor:
-              scanMode === "check"
-                ? "var(--app-accent-secondary)"
-                : "transparent",
-            color: scanMode === "check" ? "#09090B" : "var(--app-text)",
-          }}
-        >
-          <ShieldCheck className="h-4 w-4 shrink-0" />
-          <span>Check My Work</span>
-        </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={scanMode === "check"}
+            onClick={() => {
+              audioController.stop();
+              setScanError(null);
+              onScanModeChange("check");
+              announce("Check My Work mistake detector mode selected.");
+            }}
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] px-4 text-sm font-medium transition"
+            style={{
+              backgroundColor:
+                scanMode === "check"
+                  ? "var(--app-accent-secondary)"
+                  : "transparent",
+              color: scanMode === "check" ? "#101010" : "var(--app-text)",
+            }}
+          >
+            <ShieldCheck className="h-4 w-4 shrink-0" strokeWidth={2} />
+            <span>Check My Work</span>
+          </button>
+        </div>
+
+        {isVoice && (
+          <span
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[25px] px-4 text-sm font-medium"
+            style={{
+              backgroundColor: "var(--app-accent)",
+              color: "#101010",
+            }}
+          >
+            <Volume2 className="h-4 w-4" strokeWidth={2} />
+            <span>Space: Play/Pause Urdu</span>
+          </span>
+        )}
       </div>
 
       <section
@@ -785,31 +1042,15 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
           borderColor: "var(--app-border)",
         }}
       >
-        <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-lg font-bold sm:text-xl">
-              {scanMode === "check"
-                ? "Check My Work — Mistake Detector"
-                : "Scan Notes, Photos, or Study Documents"}
-            </h2>
-            <p className="text-sm" style={{ color: "var(--app-muted)" }}>
-              {scanMode === "check"
-                ? "Upload a photo/document of your math, physics, circuits, or paste code. Aapka Teacher pinpoints exact errors in Urdu & English."
-                : `Choose Camera / Photo Upload or Document Upload (PDF, DOCX, PPTX, TXT, MD up to 20 MB) for ${formatStudyLevelLabel(student?.grade)}.`}
-            </p>
-          </div>
-          {isVoice && (
-            <span
-              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold"
-              style={{
-                backgroundColor: "var(--app-accent)",
-                color: "#09090B",
-              }}
-            >
-              <Volume2 className="h-3.5 w-3.5" />
-              Press Space to Play/Pause Urdu Audio
-            </span>
-          )}
+        <div className="mb-5">
+          <h2
+            className="font-['Poppins'] text-lg font-bold sm:text-xl"
+            style={{ color: "var(--app-text)" }}
+          >
+            {scanMode === "check"
+              ? "Check My Work"
+              : "Scan Notes or Documents"}
+          </h2>
         </div>
 
         <input
@@ -821,187 +1062,171 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
           className="hidden"
         />
         <input
-          ref={imageUploadInputRef}
+          ref={unifiedFileInputRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp"
-          onChange={handleImageFileSelected}
-          className="hidden"
-        />
-        <input
-          ref={docUploadInputRef}
-          type="file"
-          accept=".pdf,.docx,.doc,.pptx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/markdown"
-          onChange={handleDocumentFileSelected}
+          accept="image/jpeg,image/png,image/webp,.pdf,.docx,.doc,.pptx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/markdown"
+          onChange={handleUnifiedFileInputChange}
           className="hidden"
         />
 
         <div
-          className={`grid gap-3 ${
-            isVoice ? "grid-cols-1" : "grid-cols-1 md:grid-cols-2"
-          }`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!isBusy) setIsDragOver(true);
+          }}
+          onDragLeave={() => setIsDragOver(false)}
+          onDrop={(e) => void handleDrop(e)}
+          className="flex flex-col items-center justify-center rounded-[22px] border-2 border-dashed p-6 text-center transition-colors sm:p-8"
+          style={{
+            backgroundColor: "var(--app-card-elevated)",
+            borderColor: isDragOver ? "var(--app-accent)" : "var(--app-border)",
+          }}
         >
           <div
-            className={`flex flex-col justify-between rounded-2xl p-4 ${
-              isLowVision ? "border-2 border-[#FACC15]" : "border"
-            }`}
+            className="mb-3 flex h-12 w-12 items-center justify-center rounded-[14px] border-2 text-[#FFAE00]"
             style={{
-              backgroundColor: "var(--app-card-elevated)",
+              backgroundColor: "var(--app-card)",
               borderColor: "var(--app-border)",
             }}
           >
-            <div>
-              <div className="flex items-center gap-2">
-                <Camera
-                  className="h-4 w-4"
-                  style={{ color: "var(--app-accent)" }}
-                />
-                <h3 className="text-sm font-bold sm:text-base">
-                  1. Camera / Photo Upload
-                </h3>
-              </div>
-              <p
-                className="mt-1 text-xs"
-                style={{ color: "var(--app-muted)" }}
-              >
-                JPG, PNG, WEBP • Auto-compressed for fast mobile analysis
-              </p>
-            </div>
-
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => void openLiveCamera()}
-                className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold transition disabled:opacity-60 sm:text-sm ${
-                  isLowVision || isVoice ? "min-h-[54px] text-base" : ""
-                }`}
-                style={{
-                  backgroundColor: "var(--app-accent)",
-                  color: "#09090B",
-                }}
-              >
-                <Camera className="h-4 w-4 shrink-0" />
-                <span>Camera</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => imageUploadInputRef.current?.click()}
-                className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition disabled:opacity-60 sm:text-sm ${
-                  isLowVision || isVoice ? "min-h-[54px] border-2 text-base" : ""
-                }`}
-                style={{
-                  backgroundColor: "var(--app-card)",
-                  borderColor: "var(--app-border)",
-                  color: "var(--app-text)",
-                }}
-              >
-                <FileImage className="h-4 w-4 shrink-0" />
-                <span>Photo</span>
-              </button>
-            </div>
+            <UploadCloud className="h-6 w-6" strokeWidth={2} />
           </div>
 
-          <div
-            className={`flex flex-col justify-between rounded-2xl p-4 ${
-              isLowVision ? "border-2 border-[#FACC15]" : "border"
-            }`}
+          <h3
+            className="font-['Poppins'] text-base font-bold sm:text-lg"
+            style={{ color: "var(--app-text)" }}
+          >
+            {scanMode === "check"
+              ? "Drop solved notebook photo or document here"
+              : "Drop notes, photo, or document here"}
+          </h3>
+
+          <span
+            className="mt-2 inline-block rounded-full border px-3 py-1 text-xs font-medium"
             style={{
-              backgroundColor: "var(--app-card-elevated)",
+              backgroundColor: "var(--app-card)",
               borderColor: "var(--app-border)",
+              color: "var(--app-muted)",
             }}
           >
-            <div>
-              <div className="flex items-center gap-2">
-                <FileText
-                  className="h-4 w-4"
-                  style={{ color: "var(--app-accent-secondary)" }}
-                />
-                <h3 className="text-sm font-bold sm:text-base">
-                  2. Study Document Upload
-                </h3>
-              </div>
-              <p
-                className="mt-1 text-xs"
-                style={{ color: "var(--app-muted)" }}
-              >
-                PDF, Word (.docx), PowerPoint (.pptx), Notes (.txt, .md) • Up to
-                20 MB
-              </p>
-            </div>
+            JPG, PNG, PDF, DOCX, PPTX · Max 20MB
+          </span>
+
+          <div className="mt-5 grid w-full max-w-sm grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => void openLiveCamera()}
+              className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[25px] bg-[#FFAE00] px-4 py-2.5 text-sm font-bold text-[#101010] transition-colors hover:bg-[#FF8000] disabled:opacity-60 sm:px-6 sm:py-3 sm:text-base"
+            >
+              <Camera className="h-4 w-4 shrink-0" strokeWidth={2} />
+              <span>Take Photo</span>
+            </button>
 
             <button
               type="button"
               disabled={isBusy}
-              onClick={() => docUploadInputRef.current?.click()}
-              className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition disabled:opacity-60 sm:text-sm ${
-                isLowVision || isVoice ? "min-h-[54px] text-base" : ""
-              }`}
+              onClick={() => unifiedFileInputRef.current?.click()}
+              className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[25px] border-2 px-4 py-2.5 text-sm font-semibold transition-colors hover:border-[#FFAE00] disabled:opacity-60 sm:px-6 sm:py-3 sm:text-base"
               style={{
-                backgroundColor: "var(--app-accent-secondary)",
-                color: "#09090B",
+                backgroundColor: "var(--app-card)",
+                borderColor: "var(--app-border)",
+                color: "var(--app-text)",
               }}
             >
-              <Upload className="h-4 w-4 shrink-0" />
-              <span>Upload Document (Up to 20 MB)</span>
+              <Upload className="h-4 w-4 shrink-0" strokeWidth={2} />
+              <span>Upload File</span>
             </button>
           </div>
         </div>
 
         {scanMode === "explain" ? (
-          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => handleSamplePreset("cs")}
-              className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition disabled:opacity-60 sm:text-sm ${
-                isLowVision || isVoice ? "min-h-[54px] border-2" : "border"
-              }`}
-              style={{
-                backgroundColor: "var(--app-card-elevated)",
-                borderColor: "var(--app-accent-secondary)",
-                color: "var(--app-accent-secondary)",
-              }}
+          <div className="mt-4 space-y-4">
+            <form
+              onSubmit={handleTypedTopicSubmit}
+              className="flex flex-col gap-2 sm:flex-row sm:items-center"
             >
-              <Cpu className="h-4 w-4 shrink-0" />
-              <span>{SAMPLE_PRESETS.cs.label}</span>
-            </button>
+              <input
+                id="quick-topic-input"
+                type="text"
+                value={typedTopic}
+                onChange={(e) => setTypedTopic(e.target.value)}
+                disabled={isBusy}
+                placeholder="Or type any topic to learn, e.g., Binary Search Trees or Ohm's Law..."
+                aria-label="Or type any topic to learn"
+                className="w-full rounded-[25px] border-2 px-4 py-2.5 text-sm outline-none transition-colors focus:border-[#FFAE00] sm:text-base"
+                style={{
+                  backgroundColor: "var(--app-card-elevated)",
+                  borderColor: "var(--app-border)",
+                  color: "var(--app-text)",
+                }}
+              />
+              <button
+                type="submit"
+                disabled={isBusy || !typedTopic.trim()}
+                className="flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[25px] bg-[#FFAE00] px-5 py-2.5 text-sm font-bold text-[#101010] transition-colors hover:bg-[#FF8000] disabled:opacity-50 sm:px-6 sm:py-3 sm:text-base"
+              >
+                {isScanning ? (
+                  <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2} />
+                ) : (
+                  <Sparkles className="h-4 w-4 shrink-0" strokeWidth={2} />
+                )}
+                <span>Explain</span>
+              </button>
+            </form>
 
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => handleSamplePreset("physics")}
-              className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition disabled:opacity-60 sm:text-sm ${
-                isLowVision || isVoice ? "min-h-[54px] border-2" : "border"
-              }`}
-              style={{
-                backgroundColor: "var(--app-card-elevated)",
-                borderColor: "var(--app-accent-secondary)",
-                color: "var(--app-accent-secondary)",
-              }}
-            >
-              <Magnet className="h-4 w-4 shrink-0" />
-              <span>{SAMPLE_PRESETS.physics.label}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="text-xs font-medium" style={{ color: "var(--app-muted)" }}>
+                Try a sample:
+              </span>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => handleSamplePreset("cs")}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors hover:border-[#FFAE00] disabled:opacity-50"
+                style={{
+                  backgroundColor: "var(--app-card-elevated)",
+                  borderColor: "var(--app-border)",
+                  color: "var(--app-text)",
+                }}
+              >
+                <Cpu className="h-3.5 w-3.5 text-[#FFAE00]" strokeWidth={2} />
+                <span>CS: Binary Search Trees</span>
+              </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => handleSamplePreset("physics")}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors hover:border-[#FFAE00] disabled:opacity-50"
+                style={{
+                  backgroundColor: "var(--app-card-elevated)",
+                  borderColor: "var(--app-border)",
+                  color: "var(--app-text)",
+                }}
+              >
+                <Magnet className="h-3.5 w-3.5 text-[#FFAE00]" strokeWidth={2} />
+                <span>Physics: Electromagnetic Induction</span>
+              </button>
+            </div>
           </div>
         ) : (
           <div className="mt-4 space-y-4">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium" style={{ color: "var(--app-muted)" }}>
+                Try a sample:
+              </span>
               <button
                 type="button"
                 disabled={isBusy}
                 onClick={() => handleSampleMistakePreset("math_mistake")}
-                className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition disabled:opacity-60 sm:text-sm ${
-                  isLowVision || isVoice ? "min-h-[54px] border-2" : "border"
-                }`}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors hover:border-[#FFAE00] disabled:opacity-50"
                 style={{
                   backgroundColor: "var(--app-card-elevated)",
-                  borderColor: "var(--app-accent-secondary)",
-                  color: "var(--app-accent-secondary)",
+                  borderColor: "var(--app-border)",
+                  color: "var(--app-text)",
                 }}
               >
-                <Sigma className="h-4 w-4 shrink-0" />
+                <Sigma className="h-3.5 w-3.5 text-[#FFAE00]" strokeWidth={2} />
                 <span>{SAMPLE_MISTAKE_PRESETS.math_mistake.label}</span>
               </button>
 
@@ -1009,16 +1234,14 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                 type="button"
                 disabled={isBusy}
                 onClick={() => handleSampleMistakePreset("code_mistake")}
-                className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition disabled:opacity-60 sm:text-sm ${
-                  isLowVision || isVoice ? "min-h-[54px] border-2" : "border"
-                }`}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors hover:border-[#FFAE00] disabled:opacity-50"
                 style={{
                   backgroundColor: "var(--app-card-elevated)",
-                  borderColor: "var(--app-accent-secondary)",
-                  color: "var(--app-accent-secondary)",
+                  borderColor: "var(--app-border)",
+                  color: "var(--app-text)",
                 }}
               >
-                <Code2 className="h-4 w-4 shrink-0" />
+                <Code2 className="h-3.5 w-3.5 text-[#FFAE00]" strokeWidth={2} />
                 <span>{SAMPLE_MISTAKE_PRESETS.code_mistake.label}</span>
               </button>
             </div>
@@ -1039,7 +1262,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                   onChange={(e) => setProblemStatement(e.target.value)}
                   disabled={isBusy}
                   placeholder="e.g. Find derivative of (3x^2 - 5)^4 or Binary Search target index"
-                  className={`w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none ${
+                  className={`w-full rounded-[25px] border-2 border-[#363636] px-3.5 py-2.5 text-sm outline-none ${
                     isLowVision ? "border-2 text-lg min-h-[52px]" : ""
                   }`}
                   style={{
@@ -1065,7 +1288,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                   onChange={(e) => setSolutionText(e.target.value)}
                   disabled={isBusy}
                   placeholder="Paste your math steps, physics derivation, written answer, or C++/JavaScript/Python code here..."
-                  className={`w-full rounded-xl border px-3.5 py-3 font-mono text-xs outline-none sm:text-sm ${
+                  className={`w-full rounded-[25px] border-2 border-[#363636] px-3.5 py-3 font-mono text-xs outline-none sm:text-sm ${
                     isLowVision ? "border-2 text-base" : ""
                   }`}
                   style={{
@@ -1079,24 +1302,24 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
               <button
                 type="submit"
                 disabled={isBusy || !solutionText.trim()}
-                className={`flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3.5 font-bold transition disabled:opacity-50 ${
+                className={`flex w-full items-center justify-center gap-2 rounded-[25px] px-5 py-3.5 font-bold transition disabled:opacity-50 ${
                   isLowVision || isVoice
                     ? "min-h-[60px] text-lg"
                     : "text-sm sm:text-base"
                 }`}
                 style={{
                   backgroundColor: "var(--app-accent-secondary)",
-                  color: "#09090B",
+                  color: "#101010",
                 }}
               >
                 {isScanning ? (
                   <>
-                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <Loader2 className="h-5 w-5 animate-spin"  strokeWidth={2}/>
                     <span>Checking Step-by-Step...</span>
                   </>
                 ) : (
                   <>
-                    <ShieldCheck className="h-5 w-5" />
+                    <ShieldCheck className="h-5 w-5"  strokeWidth={2}/>
                     <span>Check My Work for Mistakes</span>
                   </>
                 )}
@@ -1106,7 +1329,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
         )}
 
         {isLiveCameraOpen && (
-          <div className="mt-4 overflow-hidden rounded-2xl border border-amber-500/60 bg-black p-3">
+          <div className="mt-4 overflow-hidden rounded-[25px] border-2 border-[#363636] border-amber-500/60 bg-black p-3">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-semibold text-amber-400">
                 Align page or diagram inside frame
@@ -1115,23 +1338,23 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                 type="button"
                 onClick={stopCameraStream}
                 aria-label="Close Camera"
-                className="rounded-lg p-1 text-zinc-300 hover:bg-zinc-800"
+                className="rounded-[25px] p-1 text-zinc-300 hover:bg-zinc-800"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5"  strokeWidth={2}/>
               </button>
             </div>
             <video
               ref={videoRef}
               playsInline
               muted
-              className="max-h-72 w-full rounded-xl object-cover"
+              className="max-h-72 w-full rounded-[25px] object-cover"
             />
             <button
               type="button"
               onClick={() => void captureFromLiveCamera()}
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 py-3 font-bold text-zinc-950"
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-[25px] bg-amber-500 py-3 font-bold text-zinc-950"
             >
-              <Camera className="h-5 w-5" />
+              <Camera className="h-5 w-5"  strokeWidth={2}/>
               <span>
                 {scanMode === "check" ? "Snap & Check Work" : "Snap & Analyze"}
               </span>
@@ -1141,7 +1364,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
 
         {parsingStatus && (
           <div
-            className="mt-4 flex items-center gap-3 rounded-xl border p-4"
+            className="mt-4 flex items-center gap-3 rounded-[25px] border-2 border-[#363636] p-4"
             style={{
               backgroundColor: "var(--app-card-elevated)",
               borderColor: "var(--app-accent)",
@@ -1150,14 +1373,14 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
             <Loader2
               className="h-5 w-5 animate-spin"
               style={{ color: "var(--app-accent)" }}
-            />
+             strokeWidth={2}/>
             <p className="text-sm font-semibold">{parsingStatus}</p>
           </div>
         )}
 
         {selectedFile && (
           <div
-            className="mt-4 overflow-hidden rounded-xl border"
+            className="mt-4 overflow-hidden rounded-[25px] border-2 border-[#363636]"
             style={{
               backgroundColor: "var(--app-card-elevated)",
               borderColor: "var(--app-accent)",
@@ -1166,10 +1389,10 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
             <div className="flex flex-wrap items-center justify-between gap-3 p-3.5">
               <div className="flex min-w-0 items-center gap-3">
                 <span
-                  className="shrink-0 rounded-lg px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider"
+                  className="shrink-0 rounded-[25px] px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider"
                   style={{
                     backgroundColor: "var(--app-accent)",
-                    color: "#09090B",
+                    color: "#101010",
                   }}
                 >
                   {selectedFile.badge}
@@ -1192,7 +1415,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
               <div className="flex items-center gap-2">
                 {isScanning && (
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-400">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin"  strokeWidth={2}/>
                     <span>
                       {scanMode === "check" ? "Checking..." : "Analyzing..."}
                     </span>
@@ -1202,14 +1425,14 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                   type="button"
                   onClick={clearSelectedFile}
                   aria-label="Remove selected file"
-                  className="rounded-lg border p-1.5 transition"
+                  className="rounded-[25px] border-2 border-[#363636] p-1.5 transition"
                   style={{
                     backgroundColor: "var(--app-card)",
                     borderColor: "var(--app-border)",
                     color: "var(--app-text)",
                   }}
                 >
-                  <X className="h-4 w-4" />
+                  <X className="h-4 w-4"  strokeWidth={2}/>
                 </button>
               </div>
             </div>
@@ -1218,37 +1441,49 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
               <img
                 src={selectedFile.imageUrl}
                 alt="Selected study image preview"
-                className="max-h-60 w-full border-t bg-zinc-950/60 object-contain"
+                className="max-h-60 w-full border-t-2 border-[#363636] bg-zinc-950/60 object-contain"
                 style={{ borderColor: "var(--app-border)" }}
               />
             )}
           </div>
         )}
 
-        {isScanning && !selectedFile && !parsingStatus && (
+        {isScanning && (
           <div
-            className="mt-4 flex items-center gap-3 rounded-xl border p-4"
+            className="mt-4 flex flex-col gap-2 rounded-[25px] border-2 border-[#363636] p-4 sm:flex-row sm:items-center sm:justify-between"
             style={{
               backgroundColor: "var(--app-card-elevated)",
               borderColor: "var(--app-accent)",
             }}
           >
-            <Loader2
-              className="h-5 w-5 animate-spin"
-              style={{ color: "var(--app-accent)" }}
-            />
-            <p className="text-sm font-medium">
-              {scanMode === "check"
-                ? "Inspecting each step, pinpointing errors, and updating Mastery Tracker..."
-                : "Preparing Urdu explanation and tailored practice questions..."}
-            </p>
+            <div className="flex items-start gap-3">
+              <Loader2
+                className="mt-0.5 h-5 w-5 shrink-0 animate-spin"
+                style={{ color: "var(--app-accent)" }}
+                strokeWidth={2}
+              />
+              <p className="text-sm font-medium" style={{ color: "var(--app-text)" }}>
+                {scanMode === "check"
+                  ? "Inspecting your work step-by-step and pinpointing errors... This usually takes 15–30 seconds."
+                  : "Analyzing your notes & generating Urdu/English explanation... This usually takes 15–30 seconds (up to 1 minute for large files)."}
+              </p>
+            </div>
+            <span
+              className="w-fit shrink-0 whitespace-nowrap rounded-full border border-[#363636] px-3 py-1 text-xs font-semibold tabular-nums"
+              style={{
+                backgroundColor: "var(--app-card)",
+                color: "var(--app-accent)",
+              }}
+            >
+              {elapsedSeconds}s elapsed
+            </span>
           </div>
         )}
 
         {scanError && (
           <div
             role="alert"
-            className="mt-4 rounded-xl border border-red-500/60 bg-red-500/10 px-4 py-3 text-sm text-red-400"
+            className="mt-4 rounded-[25px] border-2 border-[#363636] border-red-500/60 bg-red-500/10 px-4 py-3 text-sm text-red-400"
           >
             {scanError}
           </div>
@@ -1268,7 +1503,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span
-                    className="rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider"
+                    className="rounded-[25px] px-3 py-1 text-xs font-bold uppercase tracking-wider"
                     style={{
                       backgroundColor: verdictBadgeMeta(
                         activeCheckResult.verdict
@@ -1279,7 +1514,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                     {verdictBadgeMeta(activeCheckResult.verdict).label}
                   </span>
                   <span
-                    className="rounded-full px-3 py-1 text-xs font-bold"
+                    className="rounded-[25px] px-3 py-1 text-xs font-bold"
                     style={{
                       backgroundColor: "var(--app-card-elevated)",
                       color: "var(--app-accent)",
@@ -1288,7 +1523,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                     {activeCheckResult.accuracy_score}% Accuracy
                   </span>
                   <span
-                    className="rounded-full border px-2.5 py-0.5 text-xs font-medium"
+                    className="rounded-[25px] border-2 border-[#363636] px-2.5 py-0.5 text-xs font-medium"
                     style={{
                       borderColor: "var(--app-border)",
                       color: "var(--app-muted)",
@@ -1306,22 +1541,18 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                 <button
                   type="button"
                   onClick={handleToggleAudio}
-                  className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
+                  className={`relative z-20 inline-flex items-center gap-2 whitespace-nowrap rounded-[25px] bg-[#FFAE00] px-4 py-2.5 text-sm font-bold text-[#101010] transition hover:bg-[#FF8000] ${
                     isLowVision || isVoice ? "min-h-[54px] text-base" : ""
                   }`}
-                  style={{
-                    backgroundColor: "var(--app-accent-secondary)",
-                    color: "#09090B",
-                  }}
                 >
                   {isSpeaking ? (
                     <>
-                      <Pause className="h-4 w-4 fill-current" />
+                      <Pause className="h-4 w-4 fill-current"  strokeWidth={2}/>
                       <span>Pause</span>
                     </>
                   ) : (
                     <>
-                      <Play className="h-4 w-4 fill-current" />
+                      <Play className="h-4 w-4 fill-current"  strokeWidth={2}/>
                       <span>Listen in Urdu</span>
                     </>
                   )}
@@ -1339,7 +1570,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                       prev === "urdu" ? "roman" : "urdu"
                     )
                   }
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold sm:text-sm ${
+                  className={`inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#363636] px-3 py-2.5 text-xs font-semibold sm:text-sm ${
                     isLowVision ? "min-h-[54px] border-2" : ""
                   }`}
                   style={{
@@ -1348,14 +1579,14 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                     color: "var(--app-text)",
                   }}
                 >
-                  <Languages className="h-4 w-4" />
+                  <Languages className="h-4 w-4"  strokeWidth={2}/>
                   <span>
                     {urduScriptMode === "urdu" ? "Roman Urdu" : "اردو رسم الخط"}
                   </span>
                 </button>
 
                 <div
-                  className="inline-flex items-center gap-1 rounded-xl border p-1"
+                  className="inline-flex items-center gap-1 rounded-[25px] border-2 border-[#363636] p-1"
                   style={{
                     backgroundColor: "var(--app-card-elevated)",
                     borderColor: "var(--app-border)",
@@ -1364,7 +1595,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                   <Gauge
                     className="ml-1.5 h-3.5 w-3.5"
                     style={{ color: "var(--app-muted)" }}
-                  />
+                   strokeWidth={2}/>
                   {SPEED_OPTIONS.map((spd) => {
                     const active = ttsSpeed === spd;
                     return (
@@ -1373,12 +1604,12 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                         type="button"
                         onClick={() => setTtsSpeed(spd)}
                         aria-pressed={active}
-                        className="rounded-lg px-2 py-1 text-xs font-bold transition"
+                        className="rounded-[25px] px-2 py-1 text-xs font-bold transition"
                         style={{
                           backgroundColor: active
                             ? "var(--app-accent)"
                             : "transparent",
-                          color: active ? "#09090B" : "var(--app-text)",
+                          color: active ? "#101010" : "var(--app-text)",
                         }}
                       >
                         {spd}x
@@ -1392,7 +1623,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                   onClick={() =>
                     exportCheckWorkReportPdf(activeCheckResult, student)
                   }
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold sm:text-sm ${
+                  className={`inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#363636] px-3 py-2.5 text-xs font-bold sm:text-sm ${
                     isLowVision ? "min-h-[54px] border-2" : ""
                   }`}
                   style={{
@@ -1401,7 +1632,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                     color: "var(--app-accent)",
                   }}
                 >
-                  <Download className="h-4 w-4" />
+                  <Download className="h-4 w-4"  strokeWidth={2}/>
                   <span>Download PDF</span>
                 </button>
               </div>
@@ -1410,14 +1641,14 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
             {activeCheckResult.dbUpdated && (
               <div
                 aria-live="polite"
-                className="mt-4 rounded-xl border-2 border-emerald-500/70 bg-emerald-500/10 p-3.5"
+                className="mt-4 rounded-[25px] border-2 border-emerald-500/70 bg-emerald-500/10 p-3.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2 text-xs font-bold text-emerald-300 sm:text-sm">
-                    <Database className="h-4 w-4" />
+                    <Database className="h-4 w-4"  strokeWidth={2}/>
                     Mastery Tracker Updated Automatically
                   </span>
-                  <span className="rounded-full bg-emerald-500 px-2.5 py-0.5 text-xs font-bold text-zinc-950">
+                  <span className="rounded-[25px] bg-emerald-500 px-2.5 py-0.5 text-xs font-bold text-zinc-950">
                     Saved to Supabase ({activeCheckResult.accuracy_score}%)
                   </span>
                 </div>
@@ -1429,7 +1660,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                     {activeCheckResult.weak_concepts.map((tag) => (
                       <span
                         key={tag}
-                        className="rounded-md border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-200"
+                        className="rounded-[25px] border-2 border-[#363636] border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-200"
                       >
                         {tag}
                       </span>
@@ -1443,7 +1674,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
               {urduScriptMode === "urdu" ? (
                 <div
                   dir="rtl"
-                  className={`urdu-text rounded-xl border p-4 text-right ${
+                  className={`urdu-text rounded-[25px] border-2 border-[#363636] p-4 text-right ${
                     isDyslexia
                       ? "border-2 text-lg leading-loose tracking-wide"
                       : isLowVision
@@ -1459,7 +1690,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                 </div>
               ) : (
                 <div
-                  className={`rounded-xl border p-4 ${
+                  className={`rounded-[25px] border-2 border-[#363636] p-4 ${
                     isDyslexia
                       ? "text-base leading-loose tracking-wide"
                       : "text-sm sm:text-base"
@@ -1474,7 +1705,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
               )}
 
               <div
-                className="rounded-xl border p-4"
+                className="rounded-[25px] border-2 border-[#363636] p-4"
                 style={{
                   backgroundColor: "var(--app-card-elevated)",
                   borderColor: "var(--app-border)",
@@ -1495,23 +1726,24 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
             <button
               type="button"
               onClick={handlePracticeMistakeInViva}
-              className={`mt-5 flex w-full items-center justify-center gap-2.5 rounded-xl px-5 py-4 font-bold transition ${
-                isLowVision || isVoice ? "min-h-[64px] text-lg" : "text-base"
+              className={`mt-5 flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-[25px] px-4 py-3 text-sm font-bold transition hover:opacity-95 sm:px-6 sm:py-3.5 sm:text-base ${
+                isLowVision || isVoice ? "min-h-[64px] text-lg" : ""
               }`}
               style={{
                 backgroundColor: "var(--app-accent)",
-                color: "#09090B",
+                color: "#101010",
               }}
             >
-              <Mic className="h-5 w-5" />
-              <span>Practice This Mistake in Spoken Urdu Viva</span>
+              <Mic className="h-5 w-5 shrink-0" strokeWidth={2} />
+              <span>Ready for Viva (Practice This Mistake)</span>
+              <ArrowRight className="h-4 w-4 shrink-0" strokeWidth={2} />
             </button>
           </section>
 
           {activeCheckResult.what_you_did_right.length > 0 && (
-            <section className="rounded-2xl border-2 border-emerald-500/60 bg-emerald-500/10 p-4 sm:p-5">
+            <section className="rounded-[25px] border-2 border-emerald-500/60 bg-emerald-500/10 p-4 sm:p-5">
               <h4 className="mb-2.5 flex items-center gap-2 text-base font-bold text-emerald-300 sm:text-lg">
-                <CheckCircle2 className="h-5 w-5" />
+                <CheckCircle2 className="h-5 w-5"  strokeWidth={2}/>
                 <span>What You Did Right</span>
               </h4>
               <ul className="space-y-2">
@@ -1520,7 +1752,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                     key={idx}
                     className="flex items-start gap-2 text-sm sm:text-base"
                   >
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400"  strokeWidth={2}/>
                     <span>{item}</span>
                   </li>
                 ))}
@@ -1537,7 +1769,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
           >
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h4 className="flex items-center gap-2 text-base font-bold sm:text-lg">
-                <AlertCircle className="h-5 w-5 text-amber-400" />
+                <AlertCircle className="h-5 w-5 text-amber-400"  strokeWidth={2}/>
                 <span>
                   Exact Mistakes Pinpointed (
                   {activeCheckResult.mistakes_found.length})
@@ -1551,14 +1783,14 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                     prev === "urdu" ? "english" : "urdu"
                   )
                 }
-                className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#363636] px-3 py-1.5 text-xs font-semibold"
                 style={{
                   backgroundColor: "var(--app-card-elevated)",
                   borderColor: "var(--app-border)",
                   color: "var(--app-text)",
                 }}
               >
-                <Languages className="h-3.5 w-3.5" />
+                <Languages className="h-3.5 w-3.5"  strokeWidth={2}/>
                 <span>
                   {mistakeLangView === "urdu" ? "Show English" : "اردو دیکھیں"}
                 </span>
@@ -1567,7 +1799,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
 
             {activeCheckResult.mistakes_found.length === 0 ? (
               <div
-                className="rounded-xl border p-4 text-sm"
+                className="rounded-[25px] border-2 border-[#363636] p-4 text-sm"
                 style={{
                   backgroundColor: "var(--app-card-elevated)",
                   borderColor: "var(--app-border)",
@@ -1583,7 +1815,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                   return (
                     <div
                       key={idx}
-                      className="rounded-xl border p-4"
+                      className="rounded-[25px] border-2 border-[#363636] p-4"
                       style={{
                         backgroundColor: "var(--app-card-elevated)",
                         borderColor: "var(--app-border)",
@@ -1591,17 +1823,17 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span
-                          className="rounded-md px-2.5 py-1 text-xs font-bold"
+                          className="rounded-[25px] px-2.5 py-1 text-xs font-bold"
                           style={{
                             backgroundColor: "var(--app-accent)",
-                            color: "#09090B",
+                            color: "#101010",
                           }}
                         >
                           {mistake.step_or_line}
                         </span>
                       </div>
 
-                      <div className="mt-2.5 rounded-lg border border-red-500/40 bg-red-500/10 p-3">
+                      <div className="mt-2.5 rounded-[25px] border-2 border-[#363636] border-red-500/40 bg-red-500/10 p-3">
                         <span className="text-[11px] font-bold uppercase tracking-wider text-red-400">
                           You Wrote
                         </span>
@@ -1638,7 +1870,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                       </div>
 
                       <div
-                        className="mt-3 rounded-lg border-l-4 p-3"
+                        className="mt-3 rounded-[25px] border-l-4 p-3"
                         style={{
                           backgroundColor: "var(--app-card)",
                           borderColor: "var(--app-accent)",
@@ -1648,7 +1880,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                           className="mb-1 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider"
                           style={{ color: "var(--app-accent)" }}
                         >
-                          <HelpCircle className="h-3.5 w-3.5" />
+                          <HelpCircle className="h-3.5 w-3.5"  strokeWidth={2}/>
                           Guided Hint (Try Fixing First)
                         </p>
                         <p dir="rtl" className="urdu-text text-right text-sm">
@@ -1666,7 +1898,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                             }))
                           }
                           aria-expanded={isRevealed}
-                          className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition sm:text-sm ${
+                          className={`inline-flex items-center gap-2 rounded-[25px] border px-3.5 py-2 text-xs font-bold transition sm:text-sm ${
                             isLowVision ? "min-h-[48px] border-2" : ""
                           }`}
                           style={{
@@ -1677,19 +1909,19 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                         >
                           {isRevealed ? (
                             <>
-                              <EyeOff className="h-4 w-4" />
+                              <ChevronUp className="h-4 w-4" strokeWidth={2} />
                               <span>Hide Corrected Step</span>
                             </>
                           ) : (
                             <>
-                              <Eye className="h-4 w-4" />
+                              <ChevronDown className="h-4 w-4" strokeWidth={2} />
                               <span>Reveal Corrected Step</span>
                             </>
                           )}
                         </button>
 
                         {isRevealed && (
-                          <div className="mt-2.5 rounded-lg border border-emerald-500/50 bg-emerald-500/10 p-3">
+                          <div className="mt-2.5 rounded-[25px] border-2 border-[#363636] border-emerald-500/50 bg-emerald-500/10 p-3">
                             <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
                               Corrected Step
                             </span>
@@ -1707,7 +1939,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
 
             {activeCheckResult.quick_revision_tip && (
               <div
-                className="mt-4 flex items-start gap-2.5 rounded-xl border p-3.5"
+                className="mt-4 flex items-start gap-2.5 rounded-[25px] border-2 border-[#363636] p-3.5"
                 style={{
                   backgroundColor: "var(--app-card-elevated)",
                   borderColor: "var(--app-accent)",
@@ -1716,7 +1948,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                 <Lightbulb
                   className="mt-0.5 h-5 w-5 shrink-0"
                   style={{ color: "var(--app-accent)" }}
-                />
+                 strokeWidth={2}/>
                 <div>
                   <p
                     className="text-xs font-bold uppercase tracking-wider"
@@ -1746,7 +1978,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
       )}
 
       {scanMode === "explain" && activeLesson && (
-        <div className="space-y-5">
+        <div className="space-y-6">
           <section
             className={cardClass}
             style={{
@@ -1754,29 +1986,31 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
               borderColor: "var(--app-border)",
             }}
           >
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div>
+            <div
+              className="flex flex-col gap-4 border-b pb-5 lg:flex-row lg:items-center lg:justify-between"
+              style={{ borderColor: "var(--app-border)" }}
+            >
+              <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span
-                    className="rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider"
+                    className="rounded-[25px] px-3 py-1 text-xs font-bold uppercase tracking-wider"
                     style={{
                       backgroundColor: "var(--app-accent)",
-                      color: "#09090B",
+                      color: "#101010",
                     }}
                   >
                     {activeLesson.subject}
                   </span>
-                  <span
-                    className="rounded-full border px-2.5 py-0.5 text-xs font-medium"
-                    style={{
-                      borderColor: "var(--app-border)",
-                      color: "var(--app-muted)",
-                    }}
-                  >
-                    {formatStudyLevelLabel(student?.grade)} • {student?.board}
-                  </span>
+                  {formatStudyLevelLabel(student?.grade) && (
+                    <span
+                      className="text-xs font-medium"
+                      style={{ color: "var(--app-muted)" }}
+                    >
+                      {formatStudyLevelLabel(student?.grade)}
+                    </span>
+                  )}
                 </div>
-                <h3 className="mt-2 text-xl font-bold sm:text-2xl">
+                <h3 className="mt-2 font-['Poppins'] text-xl font-bold sm:text-2xl">
                   {activeLesson.topicTitle}
                 </h3>
               </div>
@@ -1785,22 +2019,16 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                 <button
                   type="button"
                   onClick={handleToggleAudio}
-                  className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
-                    isLowVision || isVoice ? "min-h-[54px] text-base" : ""
-                  }`}
-                  style={{
-                    backgroundColor: "var(--app-accent-secondary)",
-                    color: "#09090B",
-                  }}
+                  className="relative z-20 inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[25px] bg-[#FFAE00] px-4 text-sm font-medium text-[#101010] transition hover:bg-[#FF8000]"
                 >
                   {isSpeaking ? (
                     <>
-                      <Pause className="h-4 w-4 fill-current" />
+                      <Pause className="h-4 w-4 fill-current" strokeWidth={2} />
                       <span>Pause</span>
                     </>
                   ) : (
                     <>
-                      <Play className="h-4 w-4 fill-current" />
+                      <Play className="h-4 w-4 fill-current" strokeWidth={2} />
                       <span>Listen in Urdu</span>
                     </>
                   )}
@@ -1818,32 +2046,26 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                       prev === "urdu" ? "roman" : "urdu"
                     )
                   }
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold sm:text-sm ${
-                    isLowVision ? "min-h-[54px] border-2" : ""
-                  }`}
+                  className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[25px] border-2 px-4 text-sm font-medium transition hover:border-[#FF8000]"
                   style={{
                     backgroundColor: "var(--app-card-elevated)",
                     borderColor: "var(--app-border)",
                     color: "var(--app-text)",
                   }}
                 >
-                  <Languages className="h-4 w-4" />
+                  <Languages className="h-4 w-4" strokeWidth={2} />
                   <span>
-                    {urduScriptMode === "urdu" ? "Roman Urdu" : "اردو رسم الخط"}
+                    {urduScriptMode === "urdu" ? "Roman Urdu" : "Urdu"}
                   </span>
                 </button>
 
                 <div
-                  className="inline-flex items-center gap-1 rounded-xl border p-1"
+                  className="inline-flex h-10 shrink-0 items-center gap-1 rounded-[25px] border-2 px-2"
                   style={{
                     backgroundColor: "var(--app-card-elevated)",
                     borderColor: "var(--app-border)",
                   }}
                 >
-                  <Gauge
-                    className="ml-1.5 h-3.5 w-3.5"
-                    style={{ color: "var(--app-muted)" }}
-                  />
                   {SPEED_OPTIONS.map((spd) => {
                     const active = ttsSpeed === spd;
                     return (
@@ -1852,12 +2074,12 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                         type="button"
                         onClick={() => setTtsSpeed(spd)}
                         aria-pressed={active}
-                        className="rounded-lg px-2 py-1 text-xs font-bold transition"
+                        className="rounded-[18px] px-2.5 py-1 text-xs font-bold transition"
                         style={{
                           backgroundColor: active
                             ? "var(--app-accent)"
                             : "transparent",
-                          color: active ? "#09090B" : "var(--app-text)",
+                          color: active ? "#101010" : "var(--app-text)",
                         }}
                       >
                         {spd}x
@@ -1869,59 +2091,60 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                 <button
                   type="button"
                   onClick={() => exportLessonReportPdf(activeLesson, student)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold sm:text-sm ${
-                    isLowVision ? "min-h-[54px] border-2" : ""
-                  }`}
+                  className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[25px] border-2 px-4 text-sm font-medium transition hover:border-[#FF8000]"
                   style={{
                     backgroundColor: "var(--app-card-elevated)",
-                    borderColor: "var(--app-accent)",
-                    color: "var(--app-accent)",
+                    borderColor: "var(--app-border)",
+                    color: "var(--app-text)",
                   }}
                 >
-                  <Download className="h-4 w-4" />
-                  <span>Download PDF</span>
+                  <Download className="h-4 w-4 text-[#FFAE00]" strokeWidth={2} />
+                  <span>PDF</span>
                 </button>
               </div>
             </div>
 
-            <div className="mt-5 space-y-3">
+            <div className="mt-6 space-y-4">
               <div className="flex items-center justify-between">
                 <span
                   className="text-xs font-bold uppercase tracking-wider"
                   style={{ color: "var(--app-accent)" }}
                 >
                   {urduScriptMode === "urdu"
-                    ? "Urdu Explanation (آسان اردو وضاحت)"
+                    ? "Urdu Explanation"
                     : "Roman Urdu Explanation"}
                 </span>
                 <TtsSpeakingWave isSpeaking={isSpeaking} mode={mode} />
               </div>
 
               {urduScriptMode === "urdu" ? (
-                <div className="space-y-2.5">
+                <div
+                  dir="rtl"
+                  className="divide-y rounded-[22px] border-2 p-5 sm:p-6"
+                  style={{
+                    backgroundColor: "var(--app-card-elevated)",
+                    borderColor: "var(--app-border)",
+                  }}
+                >
                   {activeLesson.explanationUrduChunks.map((chunk, idx) => (
-                    <div
+                    <p
                       key={idx}
-                      dir="rtl"
-                      className={`urdu-text rounded-xl p-4 text-right ${
+                      className={`urdu-text py-3 text-right first:pt-0 last:pb-0 ${
                         isDyslexia
-                          ? "border-2 text-lg leading-loose tracking-wide"
+                          ? "text-lg leading-loose tracking-wide"
                           : isLowVision
-                            ? "border-2 text-xl"
-                            : "border text-base sm:text-lg"
+                            ? "text-xl"
+                            : "text-base sm:text-lg"
                       }`}
-                      style={{
-                        backgroundColor: "var(--app-card-elevated)",
-                        borderColor: "var(--app-border)",
-                      }}
+                      style={{ borderColor: "var(--app-border)" }}
                     >
                       {chunk}
-                    </div>
+                    </p>
                   ))}
                 </div>
               ) : (
                 <div
-                  className={`rounded-xl border p-4 ${
+                  className={`rounded-[22px] border-2 p-5 sm:p-6 ${
                     isDyslexia
                       ? "text-base leading-loose tracking-wide"
                       : "text-sm sm:text-base"
@@ -1940,7 +2163,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
             </div>
 
             <div
-              className="mt-4 rounded-xl border p-4"
+              className="mt-5 rounded-[22px] border-2 p-5 sm:p-6"
               style={{
                 backgroundColor: "var(--app-card-elevated)",
                 borderColor: "var(--app-border)",
@@ -1950,10 +2173,10 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                 className="text-xs font-bold uppercase tracking-wider"
                 style={{ color: "var(--app-accent-secondary)" }}
               >
-                Deep English Summary & Key Takeaways
+                Summary &amp; Key Concepts
               </span>
               <p
-                className={`mt-1.5 ${
+                className={`mt-2 leading-relaxed ${
                   isDyslexia
                     ? "leading-loose tracking-wide"
                     : "text-sm sm:text-base"
@@ -1966,14 +2189,14 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
               </p>
 
               {activeLesson.keyTerms.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-1.5">
+                <div className="mt-4 flex flex-wrap gap-2">
                   {activeLesson.keyTerms.map((term) => (
                     <span
                       key={term}
-                      className="rounded-lg border px-2.5 py-1 text-xs font-semibold"
+                      className="rounded-full border px-3 py-1 text-xs font-semibold"
                       style={{
                         backgroundColor: "var(--app-card)",
-                        borderColor: "var(--app-accent)",
+                        borderColor: "var(--app-border)",
                         color: "var(--app-accent)",
                       }}
                     >
@@ -1987,18 +2210,25 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
             <button
               type="button"
               onClick={() => onStartViva(activeLesson)}
-              className={`mt-5 flex w-full items-center justify-center gap-2.5 rounded-xl px-5 py-4 font-bold transition ${
-                isLowVision || isVoice ? "min-h-[64px] text-lg" : "text-base"
+              className={`mt-6 flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-[25px] bg-[#FFAE00] px-6 py-3.5 text-sm font-bold text-[#101010] transition hover:bg-[#FF8000] sm:text-base ${
+                isLowVision || isVoice ? "min-h-[60px] text-lg" : ""
               }`}
-              style={{
-                backgroundColor: "var(--app-accent)",
-                color: "#09090B",
-              }}
             >
-              <Mic className="h-5 w-5" />
-              <span>Start Urdu Viva on This Topic</span>
+              <Mic className="h-5 w-5 shrink-0" strokeWidth={2} />
+              <span>Ready for Viva</span>
+              <ArrowRight className="h-4 w-4 shrink-0" strokeWidth={2} />
             </button>
           </section>
+
+          <AskTeacherPanel
+            subject={activeLesson.subject}
+            topicTitle={activeLesson.topicTitle}
+            topicContext={`Summary: ${activeLesson.explanationEnglish}\nUrdu Summary: ${activeLesson.explanationUrdu}\nKey Concepts: ${activeLesson.keyTerms.join(", ")}${
+              activeLesson.deepChapter
+                ? `\nChapter Overview: ${activeLesson.deepChapter.chapter_overview_english}`
+                : ""
+            }`}
+          />
 
           {activeLesson.deepChapter?.isDeepChapter && (
             <section
@@ -2011,13 +2241,13 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
               <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <span
-                    className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider"
+                    className="inline-flex items-center gap-1.5 rounded-[25px] px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider"
                     style={{
                       backgroundColor: "var(--app-accent)",
-                      color: "#09090B",
+                      color: "#101010",
                     }}
                   >
-                    <Layers className="h-3.5 w-3.5" />
+                    <Layers className="h-3.5 w-3.5"  strokeWidth={2}/>
                     Deep Chapter Summary Mode
                   </span>
                   <h4 className="mt-1.5 text-base font-bold sm:text-xl">
@@ -2028,29 +2258,32 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() =>
-                      isSpeaking
-                        ? stopSpeaking()
-                        : void speakText(
-                            activeLesson.deepChapter?.audio_recap_urdu || "",
-                            "ur",
-                            { emotion: "calm" }
-                          )
-                    }
-                    className="inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold sm:text-sm"
+                    onClick={() => {
+                      if (isSpeaking) {
+                        audioController.stop();
+                        stopSpeaking();
+                      } else {
+                        void speakText(
+                          activeLesson.deepChapter?.audio_recap_urdu || "",
+                          "ur",
+                          { emotion: "calm" }
+                        );
+                      }
+                    }}
+                    className="relative z-20 inline-flex items-center gap-2 rounded-[25px] px-3.5 py-2 text-xs font-bold sm:text-sm"
                     style={{
                       backgroundColor: "var(--app-accent-secondary)",
-                      color: "#09090B",
+                      color: "#101010",
                     }}
                   >
                     {isSpeaking ? (
                       <>
-                        <Pause className="h-3.5 w-3.5 fill-current" />
+                        <Pause className="h-3.5 w-3.5 fill-current"  strokeWidth={2}/>
                         <span>Pause Recap</span>
                       </>
                     ) : (
                       <>
-                        <Play className="h-3.5 w-3.5 fill-current" />
+                        <Play className="h-3.5 w-3.5 fill-current"  strokeWidth={2}/>
                         <span>Play 60s Urdu Recap</span>
                       </>
                     )}
@@ -2076,7 +2309,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                       }
                       setExpandedSections(nextMap);
                     }}
-                    className="rounded-xl border px-3 py-2 text-xs font-semibold"
+                    className="rounded-[25px] border-2 border-[#363636] px-3 py-2 text-xs font-semibold"
                     style={{
                       backgroundColor: "var(--app-card-elevated)",
                       borderColor: "var(--app-border)",
@@ -2097,7 +2330,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
               </div>
 
               <div
-                className="mb-4 rounded-xl border p-4"
+                className="mb-4 rounded-[25px] border-2 border-[#363636] p-4"
                 style={{
                   backgroundColor: "var(--app-card-elevated)",
                   borderColor: "var(--app-border)",
@@ -2114,7 +2347,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                   {activeLesson.deepChapter.chapter_overview_urdu}
                 </p>
                 <p
-                  className="mt-2 border-t pt-2 text-sm"
+                  className="mt-2 border-t-2 border-[#363636] pt-2 text-sm"
                   style={{
                     borderColor: "var(--app-border)",
                     color: "var(--app-muted)",
@@ -2125,7 +2358,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
               </div>
 
               {activeLesson.deepChapter.high_yield_takeaways.length > 0 && (
-                <div className="mb-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4">
+                <div className="mb-4 rounded-[25px] border-2 border-[#363636] border-emerald-500/40 bg-emerald-500/10 p-4">
                   <p className="mb-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
                     High-Yield Exam Takeaways
                   </p>
@@ -2133,7 +2366,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                     {activeLesson.deepChapter.high_yield_takeaways.map(
                       (point, idx) => (
                         <li key={idx} className="flex items-start gap-2">
-                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400"  strokeWidth={2}/>
                           <span>{point}</span>
                         </li>
                       )
@@ -2148,7 +2381,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                   return (
                     <div
                       key={idx}
-                      className="rounded-xl border p-4"
+                      className="rounded-[25px] border-2 border-[#363636] p-4"
                       style={{
                         backgroundColor: "var(--app-card-elevated)",
                         borderColor: "var(--app-border)",
@@ -2157,7 +2390,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                       <div className="flex items-start justify-between gap-3">
                         <div className="space-y-1">
                           <span
-                            className="inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold"
+                            className="inline-block rounded-[25px] border-2 border-[#363636] px-2 py-0.5 text-[11px] font-semibold"
                             style={{
                               borderColor: "var(--app-border)",
                               color: "var(--app-accent)",
@@ -2179,22 +2412,22 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                             }))
                           }
                           aria-expanded={isSecOpen}
-                          className="shrink-0 rounded-lg border p-2"
+                          className="shrink-0 rounded-[25px] border-2 border-[#363636] p-2"
                           style={{ borderColor: "var(--app-border)" }}
                         >
                           {isSecOpen ? (
-                            <ChevronUp className="h-4 w-4" />
+                            <ChevronUp className="h-4 w-4"  strokeWidth={2}/>
                           ) : (
-                            <ChevronDown className="h-4 w-4" />
+                            <ChevronDown className="h-4 w-4"  strokeWidth={2}/>
                           )}
                         </button>
                       </div>
 
                       {isSecOpen && (
-                        <div className="mt-3 space-y-3 border-t pt-3" style={{ borderColor: "var(--app-border)" }}>
+                        <div className="mt-3 space-y-3 border-t-2 border-[#363636] pt-3" style={{ borderColor: "var(--app-border)" }}>
                           {sec.important_formula_or_rule && (
                             <div
-                              className="rounded-lg border-l-4 p-2.5 text-xs font-semibold sm:text-sm"
+                              className="rounded-[25px] border-l-4 p-2.5 text-xs font-semibold sm:text-sm"
                               style={{
                                 backgroundColor: "var(--app-card)",
                                 borderColor: "var(--app-accent)",
@@ -2245,14 +2478,14 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                 <Sparkles
                   className="h-5 w-5"
                   style={{ color: "var(--app-accent)" }}
-                />
+                 strokeWidth={2}/>
                 <span>Diagram & Concept Breakdown</span>
               </h4>
               <div className="grid gap-3 sm:grid-cols-2">
                 {activeLesson.diagramBreakdown.map((item, idx) => (
                   <div
                     key={idx}
-                    className="rounded-xl border p-3.5"
+                    className="rounded-[25px] border-2 border-[#363636] p-3.5"
                     style={{
                       backgroundColor: "var(--app-card-elevated)",
                       borderColor: "var(--app-border)",
@@ -2291,7 +2524,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                 <BookOpenCheck
                   className="h-5 w-5"
                   style={{ color: "var(--app-accent-secondary)" }}
-                />
+                 strokeWidth={2}/>
                 <span>Tailored Practice Questions & Exam Prep</span>
               </h4>
               <span
@@ -2302,9 +2535,13 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
               </span>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-4">
               {activeLesson.boardQuestions.map((q, idx) => {
                 const isOpen = Boolean(openAnswers[idx]);
+                const selectionKey = `${activeLesson.topicTitle}-${idx}`;
+                const selectedIdx = selectedOptions[selectionKey];
+                const hasSelection = typeof selectedIdx === "number";
+                const { promptText, options } = extractQuestionOptions(q);
                 const typeLabel =
                   q.type === "mcq"
                     ? "MCQ"
@@ -2313,81 +2550,157 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                       : q.type === "long"
                         ? "Long"
                         : "Short";
+
                 return (
                   <div
                     key={idx}
-                    className="rounded-xl border p-4"
+                    className="rounded-[25px] border-2 p-5"
                     style={{
                       backgroundColor: "var(--app-card-elevated)",
                       borderColor: "var(--app-border)",
                     }}
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex h-7 items-center rounded-[14px] bg-[#FFAE00] px-2.5 text-xs font-bold text-[#101010]">
+                          Q{idx + 1}
+                        </span>
+                        <span
+                          className="inline-flex h-7 items-center rounded-[14px] border-2 px-2.5 text-xs font-semibold"
+                          style={{
+                            backgroundColor: "var(--app-card)",
+                            borderColor: "var(--app-border)",
+                            color: "var(--app-text)",
+                          }}
+                        >
+                          {q.marks} {q.marks === 1 ? "Mark" : "Marks"} · {typeLabel}
+                        </span>
+                        {q.boardReference && (
                           <span
-                            className="rounded-md px-2 py-0.5 text-xs font-bold"
-                            style={{
-                              backgroundColor:
-                                q.type === "long" || q.type === "analytical"
-                                  ? "var(--app-accent)"
-                                  : "var(--app-accent-secondary)",
-                              color: "#09090B",
-                            }}
-                          >
-                            {q.marks} {q.marks === 1 ? "Mark" : "Marks"} (
-                            {typeLabel})
-                          </span>
-                          {q.boardReference && (
-                            <span
-                              className="text-xs"
-                              style={{ color: "var(--app-muted)" }}
-                            >
-                              {q.boardReference}
-                            </span>
-                          )}
-                          {q.source && (
-                            q.source.url ? (
-                              <a
-                                href={q.source.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold underline-offset-2 hover:underline"
-                                style={{
-                                  borderColor: "var(--app-border)",
-                                  color: "var(--app-accent)",
-                                }}
-                              >
-                                <span>{q.source.label}</span>
-                                <ExternalLink className="h-2.5 w-2.5" />
-                              </a>
-                            ) : (
-                              <span
-                                className="rounded-full border px-2 py-0.5 text-[11px] font-semibold"
-                                style={{
-                                  borderColor: "var(--app-border)",
-                                  color: "var(--app-muted)",
-                                }}
-                              >
-                                {q.source.label}
-                              </span>
-                            )
-                          )}
-                        </div>
-                        <p className="whitespace-pre-line font-semibold">
-                          {q.question}
-                        </p>
-                        {q.questionUrdu && (
-                          <p
-                            dir="rtl"
-                            className="urdu-text text-right text-sm"
+                            className="text-xs font-medium"
                             style={{ color: "var(--app-muted)" }}
                           >
-                            {q.questionUrdu}
-                          </p>
+                            {q.boardReference}
+                          </span>
                         )}
                       </div>
 
+                      {q.source &&
+                        (q.source.url && parseValidResourceUrl(q.source.url) ? (
+                          <a
+                            href={q.source.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-[18px] border-2 px-2.5 py-1 text-xs font-medium transition hover:border-[#FFAE00]"
+                            style={{
+                              borderColor: "var(--app-border)",
+                              color: "var(--app-accent)",
+                            }}
+                          >
+                            <span>{q.source.label}</span>
+                            <ExternalLink className="h-3 w-3" strokeWidth={2} />
+                          </a>
+                        ) : (
+                          <span
+                            className="rounded-[18px] border-2 px-2.5 py-1 text-xs font-medium"
+                            style={{
+                              borderColor: "var(--app-border)",
+                              color: "var(--app-muted)",
+                            }}
+                          >
+                            {q.source.label}
+                          </span>
+                        ))}
+                    </div>
+
+                    <p
+                      className="mt-3 whitespace-pre-line font-heading text-sm font-semibold sm:text-base"
+                      style={{ color: "var(--app-text)" }}
+                    >
+                      {promptText}
+                    </p>
+
+                    {q.questionUrdu && (
+                      <p
+                        dir="rtl"
+                        className="urdu-text mt-2 text-right text-sm sm:text-base"
+                        style={{ color: "var(--app-muted)" }}
+                      >
+                        {q.questionUrdu}
+                      </p>
+                    )}
+
+                    {options.length >= 2 && (
+                      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                        {options.map((optText, optIdx) => {
+                          const isChosen = selectedIdx === optIdx;
+                          const correctMatch = isOptionCorrect(
+                            optText,
+                            optIdx,
+                            q.answer
+                          );
+                          const showFeedback = hasSelection && (isChosen || correctMatch);
+                          const optionBorder = showFeedback
+                            ? correctMatch
+                              ? "#10B981"
+                              : isChosen
+                                ? "#EF4444"
+                                : "var(--app-border)"
+                            : "var(--app-border)";
+                          const optionBg = showFeedback
+                            ? correctMatch
+                              ? "rgba(16, 185, 129, 0.14)"
+                              : isChosen
+                                ? "rgba(239, 68, 68, 0.14)"
+                                : "var(--app-card)"
+                            : "var(--app-card)";
+
+                          return (
+                            <button
+                              key={`${idx}-opt-${optIdx}`}
+                              type="button"
+                              onClick={() => {
+                                setSelectedOptions((prev) => ({
+                                  ...prev,
+                                  [selectionKey]: optIdx,
+                                }));
+                                setOpenAnswers((prev) => ({
+                                  ...prev,
+                                  [idx]: true,
+                                }));
+                              }}
+                              className="flex items-center gap-2.5 rounded-[18px] border-2 px-3.5 py-2.5 text-left text-sm transition hover:border-[#FFAE00]"
+                              style={{
+                                backgroundColor: optionBg,
+                                borderColor: optionBorder,
+                                color: "var(--app-text)",
+                              }}
+                            >
+                              <span
+                                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold"
+                                style={{
+                                  backgroundColor: showFeedback
+                                    ? correctMatch
+                                      ? "#10B981"
+                                      : isChosen
+                                        ? "#EF4444"
+                                        : "var(--app-card-elevated)"
+                                    : "var(--app-card-elevated)",
+                                  color: showFeedback
+                                    ? "#101010"
+                                    : "var(--app-text)",
+                                }}
+                              >
+                                {String.fromCharCode(65 + optIdx)}
+                              </span>
+                              <span className="flex-1">{optText}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                       <button
                         type="button"
                         onClick={() =>
@@ -2397,30 +2710,67 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                           }))
                         }
                         aria-expanded={isOpen}
-                        className="shrink-0 rounded-lg border p-2"
-                        style={{ borderColor: "var(--app-border)" }}
+                        className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-[25px] border-2 px-4 text-sm font-medium transition hover:border-[#FFAE00]"
+                        style={{
+                          backgroundColor: "var(--app-card)",
+                          borderColor: isOpen ? "#FFAE00" : "var(--app-border)",
+                          color: isOpen ? "#FFAE00" : "var(--app-text)",
+                        }}
                       >
                         {isOpen ? (
-                          <ChevronUp className="h-4 w-4" />
+                          <>
+                            <ChevronUp className="h-4 w-4" strokeWidth={2} />
+                            <span>Hide Explanation</span>
+                          </>
                         ) : (
-                          <ChevronDown className="h-4 w-4" />
+                          <>
+                            <ChevronDown className="h-4 w-4" strokeWidth={2} />
+                            <span>Show Explanation</span>
+                          </>
                         )}
                       </button>
+
+                      {hasSelection && options.length >= 2 && (
+                        <span
+                          className={`text-xs font-bold ${
+                            isOptionCorrect(
+                              options[selectedIdx] || "",
+                              selectedIdx,
+                              q.answer
+                            )
+                              ? "text-emerald-400"
+                              : "text-red-400"
+                          }`}
+                        >
+                          {isOptionCorrect(
+                            options[selectedIdx] || "",
+                            selectedIdx,
+                            q.answer
+                          )
+                            ? "Correct option selected"
+                            : "Incorrect — review solution below"}
+                        </span>
+                      )}
                     </div>
 
                     {isOpen && (
                       <div
-                        className="mt-3 rounded-lg border-l-4 p-3 text-sm"
+                        className="mt-3 rounded-[20px] border-2 p-4 text-sm"
                         style={{
                           backgroundColor: "var(--app-card)",
-                          borderColor: "var(--app-accent-secondary)",
+                          borderColor: "var(--app-border)",
                         }}
                       >
-                        <p className="mb-1 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-400">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          Model Solution & Explanation
+                        <p className="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-400">
+                          <CheckCircle2 className="h-4 w-4" strokeWidth={2} />
+                          <span>Model Answer &amp; Explanation</span>
                         </p>
-                        <p className="whitespace-pre-line">{q.answer}</p>
+                        <p
+                          className="whitespace-pre-line leading-relaxed"
+                          style={{ color: "var(--app-text)" }}
+                        >
+                          {q.answer}
+                        </p>
                       </div>
                     )}
                   </div>
@@ -2430,7 +2780,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
 
             {activeLesson.citations.length > 0 && (
               <div
-                className="mt-4 border-t pt-3"
+                className="mt-4 border-t-2 border-[#363636] pt-3"
                 style={{ borderColor: "var(--app-border)" }}
               >
                 <p
@@ -2446,14 +2796,14 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
                       href={cite.uri}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs underline-offset-2 hover:underline"
+                      className="inline-flex items-center gap-1 rounded-[25px] border-2 border-[#363636] px-2.5 py-1 text-xs underline-offset-2 hover:underline"
                       style={{
                         borderColor: "var(--app-border)",
                         color: "var(--app-accent)",
                       }}
                     >
                       <span className="max-w-[200px] truncate">{cite.title}</span>
-                      <ExternalLink className="h-3 w-3 shrink-0" />
+                      <ExternalLink className="h-3 w-3 shrink-0"  strokeWidth={2}/>
                     </a>
                   ))}
                 </div>
@@ -2461,237 +2811,109 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
             )}
           </section>
 
-          {activeLesson.externalResources && (
-            <section
-              className={cardClass}
-              style={{
-                backgroundColor: "var(--app-card)",
-                borderColor: "var(--app-border)",
-              }}
-            >
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <h4 className="flex items-center gap-2 text-base font-bold sm:text-lg">
-                  <Globe
-                    className="h-5 w-5"
-                    style={{ color: "var(--app-accent)" }}
-                  />
-                  <span>Verified Study Resources, Reddit &amp; YouTube</span>
-                </h4>
-                <span
-                  className="text-xs"
-                  style={{ color: "var(--app-muted)" }}
-                >
-                  Grounded links &amp; topic searches
-                </span>
-              </div>
+          {(() => {
+            const verifiedResources = buildVerifiedResourcesList(
+              activeLesson.externalResources
+            );
+            if (verifiedResources.length === 0) {
+              return null;
+            }
+            return (
+              <section
+                className={cardClass}
+                style={{
+                  backgroundColor: "var(--app-card)",
+                  borderColor: "var(--app-border)",
+                }}
+              >
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="flex items-center gap-2 font-heading text-base font-bold sm:text-lg">
+                    <Globe
+                      className="h-5 w-5"
+                      style={{ color: "var(--app-accent)" }}
+                      strokeWidth={2}
+                    />
+                    <span>Verified Study Resources</span>
+                  </h4>
+                  <span
+                    className="text-xs font-medium"
+                    style={{ color: "var(--app-muted)" }}
+                  >
+                    {verifiedResources.length} verified{" "}
+                    {verifiedResources.length === 1 ? "source" : "sources"}
+                  </span>
+                </div>
 
-              <div className="grid gap-4 md:grid-cols-3">
-                <div className="space-y-2.5">
-                  <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-red-400">
-                    <Video className="h-3.5 w-3.5" />
-                    <span>Recommended YouTube Videos</span>
-                  </p>
-                  {activeLesson.externalResources.youtube_videos.map(
-                    (vid, idx) => (
-                      <a
-                        key={`${vid.url}-${idx}`}
-                        href={vid.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="block rounded-xl border p-3 transition hover:opacity-90"
-                        style={{
-                          backgroundColor: "var(--app-card-elevated)",
-                          borderColor: "var(--app-border)",
-                        }}
-                      >
-                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {verifiedResources.map((item, idx) => (
+                    <a
+                      key={`${item.url}-${idx}`}
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex flex-col justify-between gap-3 rounded-[25px] border-2 p-5 transition hover:border-[#FF8000]"
+                      style={{
+                        backgroundColor: "var(--app-card-elevated)",
+                        borderColor: "var(--app-border)",
+                      }}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
                           <span
-                            className="rounded px-2 py-0.5 text-[10px] font-bold"
+                            className="inline-flex h-6 items-center rounded-[12px] px-2.5 text-xs font-bold"
                             style={{
-                              backgroundColor: "var(--app-card)",
-                              color: "var(--app-accent)",
+                              backgroundColor:
+                                item.badge === "YouTube"
+                                  ? "rgba(239, 68, 68, 0.16)"
+                                  : item.badge === "Docs"
+                                    ? "rgba(16, 185, 129, 0.16)"
+                                    : "rgba(255, 174, 0, 0.16)",
+                              color:
+                                item.badge === "YouTube"
+                                  ? "#F87171"
+                                  : item.badge === "Docs"
+                                    ? "#34D399"
+                                    : "#FFAE00",
                             }}
                           >
-                            {vid.channel_or_source}
+                            {item.badge}
                           </span>
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                              vid.isFallbackSearch
-                                ? "bg-amber-500/20 text-amber-300"
-                                : "bg-emerald-500/20 text-emerald-300"
-                            }`}
-                          >
-                            {vid.isFallbackSearch
-                              ? "Direct Topic Search"
-                              : "Verified Web Link"}
-                          </span>
+                          <ExternalLink
+                            className="h-4 w-4 shrink-0"
+                            style={{ color: "var(--app-muted)" }}
+                            strokeWidth={2}
+                          />
                         </div>
-                        <p className="flex items-start justify-between gap-1 text-sm font-bold">
-                          <span>{vid.title}</span>
-                          <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        </p>
+
                         <p
-                          className="mt-1 truncate text-[11px] font-medium underline underline-offset-2"
-                          style={{ color: "var(--app-accent-secondary)" }}
+                          className="line-clamp-2 font-heading text-sm font-bold sm:text-base"
+                          style={{ color: "var(--app-text)" }}
                         >
-                          {vid.url}
+                          {item.title}
                         </p>
-                        <p
-                          className="mt-1 text-xs"
-                          style={{ color: "var(--app-muted)" }}
-                        >
-                          {vid.timestamp_or_focus_guide[0] ||
-                            `Video walkthrough & exam revision for ${activeLesson.topicTitle}.`}
-                        </p>
-                        {vid.timestamp_or_focus_guide.length > 1 && (
-                          <ul
-                            className="mt-1.5 list-disc space-y-0.5 pl-4 text-[11px]"
+
+                        {item.description && (
+                          <p
+                            className="line-clamp-2 text-xs leading-relaxed sm:text-sm"
                             style={{ color: "var(--app-muted)" }}
                           >
-                            {vid.timestamp_or_focus_guide.slice(1).map((g, gIdx) => (
-                              <li key={gIdx}>{g}</li>
-                            ))}
-                          </ul>
+                            {item.description}
+                          </p>
                         )}
-                      </a>
-                    )
-                  )}
-                </div>
+                      </div>
 
-                <div className="space-y-2.5">
-                  <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-400">
-                    <MessageCircle className="h-3.5 w-3.5" />
-                    <span>Reddit and Community Discussions</span>
-                  </p>
-                  {activeLesson.externalResources.community_discussions.map(
-                    (disc, idx) => (
-                      <a
-                        key={`${disc.url}-${idx}`}
-                        href={disc.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="block rounded-xl border p-3 transition hover:opacity-90"
-                        style={{
-                          backgroundColor: "var(--app-card-elevated)",
-                          borderColor: "var(--app-border)",
-                        }}
+                      <span
+                        className="truncate text-xs font-medium"
+                        style={{ color: "var(--app-accent)" }}
                       >
-                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
-                          <span
-                            className="rounded px-2 py-0.5 text-[10px] font-bold"
-                            style={{
-                              backgroundColor: "var(--app-card)",
-                              color: "var(--app-accent-secondary)",
-                            }}
-                          >
-                            {disc.platform}
-                          </span>
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                              disc.isFallbackSearch
-                                ? "bg-amber-500/20 text-amber-300"
-                                : "bg-emerald-500/20 text-emerald-300"
-                            }`}
-                          >
-                            {disc.isFallbackSearch
-                              ? "Direct Topic Search"
-                              : "Verified Web Link"}
-                          </span>
-                        </div>
-                        <p className="flex items-start justify-between gap-1 text-sm font-bold">
-                          <span>{disc.title}</span>
-                          <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        </p>
-                        <p
-                          className="mt-1 truncate text-[11px] font-medium underline underline-offset-2"
-                          style={{ color: "var(--app-accent-secondary)" }}
-                        >
-                          {disc.url}
-                        </p>
-                        <p
-                          className="mt-1 text-xs"
-                          style={{ color: "var(--app-muted)" }}
-                        >
-                          {disc.summary}
-                        </p>
-                      </a>
-                    )
-                  )}
+                        {item.domain}
+                      </span>
+                    </a>
+                  ))}
                 </div>
-
-                <div className="space-y-2.5">
-                  <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-400">
-                    <Globe className="h-3.5 w-3.5" />
-                    <span>Important Websites and Topic Links</span>
-                  </p>
-                  {activeLesson.externalResources.study_websites.map(
-                    (site, idx) => (
-                      <a
-                        key={`${site.url}-${idx}`}
-                        href={site.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="block rounded-xl border p-3 transition hover:opacity-90"
-                        style={{
-                          backgroundColor: "var(--app-card-elevated)",
-                          borderColor: "var(--app-border)",
-                        }}
-                      >
-                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
-                          <span
-                            className="rounded px-2 py-0.5 text-[10px] font-bold"
-                            style={{
-                              backgroundColor: "var(--app-card)",
-                              color: "var(--app-accent)",
-                            }}
-                          >
-                            {site.domain}
-                          </span>
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                              site.isFallbackSearch
-                                ? "bg-amber-500/20 text-amber-300"
-                                : "bg-emerald-500/20 text-emerald-300"
-                            }`}
-                          >
-                            {site.isFallbackSearch
-                              ? "Direct Topic Search"
-                              : "Verified Web Link"}
-                          </span>
-                        </div>
-                        <p className="flex items-start justify-between gap-1 text-sm font-bold">
-                          <span>{site.title}</span>
-                          <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        </p>
-                        <p
-                          className="mt-1 truncate text-[11px] font-medium underline underline-offset-2"
-                          style={{ color: "var(--app-accent-secondary)" }}
-                        >
-                          {site.url}
-                        </p>
-                        <p
-                          className="mt-1 text-xs"
-                          style={{ color: "var(--app-muted)" }}
-                        >
-                          {site.why_useful}
-                        </p>
-                      </a>
-                    )
-                  )}
-                </div>
-              </div>
-            </section>
-          )}
-
-          <AskTeacherPanel
-            subject={activeLesson.subject}
-            topicTitle={activeLesson.topicTitle}
-            topicContext={`${activeLesson.explanationEnglish}\nKey Terms: ${activeLesson.keyTerms.join(", ")}${
-              activeLesson.deepChapter
-                ? `\nChapter Overview: ${activeLesson.deepChapter.chapter_overview_english}`
-                : ""
-            }`}
-          />
+              </section>
+            );
+          })()}
         </div>
       )}
     </div>

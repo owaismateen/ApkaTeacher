@@ -3,11 +3,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  ArrowRight,
   Award,
   BookOpen,
   Download,
   FileText,
-  Loader2,
   Mic,
   Printer,
   RefreshCw,
@@ -28,6 +28,7 @@ interface MasteryDashboardTabProps {
   refreshKey: number;
   onOpenSession: (lesson: ScanLessonResult) => void;
   onStartVivaFromTopic: (lesson: ScanLessonResult) => void;
+  onStartFirstLesson?: () => void;
 }
 
 function sessionToScanResult(session: StudySession): ScanLessonResult {
@@ -58,6 +59,7 @@ export function MasteryDashboardTab({
   refreshKey,
   onOpenSession,
   onStartVivaFromTopic,
+  onStartFirstLesson,
 }: MasteryDashboardTabProps) {
   const { mode, student, announce, speakText } = useAccessibility();
   const [data, setData] = useState<MasteryDashboardResponse | null>(null);
@@ -70,13 +72,17 @@ export function MasteryDashboardTab({
 
   const fetchDashboard = useCallback(async () => {
     if (!student?.id) {
+      setIsLoading(false);
       return;
     }
     setIsLoading(true);
     setError(null);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 8000);
     try {
       const res = await fetch(
-        `/api/mastery?studentId=${encodeURIComponent(student.id)}`
+        `/api/mastery?studentId=${encodeURIComponent(student.id)}`,
+        { signal: controller.signal }
       );
       const json = (await res.json()) as MasteryDashboardResponse & {
         error?: string;
@@ -86,10 +92,23 @@ export function MasteryDashboardTab({
       }
       setData(json);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Unable to load mastery dashboard."
+      const message =
+        err instanceof Error && err.name === "AbortError"
+          ? "Request timed out while loading mastery data."
+          : err instanceof Error
+            ? err.message
+            : "Unable to load mastery dashboard.";
+      setError(message);
+      setData((prev) =>
+        prev ?? {
+          student: null,
+          overallReadiness: 0,
+          mastery: [],
+          sessions: [],
+        }
       );
     } finally {
+      window.clearTimeout(timeoutId);
       setIsLoading(false);
     }
   }, [student?.id]);
@@ -166,27 +185,60 @@ export function MasteryDashboardTab({
     });
   };
 
-  const cardClass = `rounded-2xl p-4 sm:p-5 ${
-    isLowVision ? "border-4 border-[#FACC15]" : "border"
-  }`;
+  const cardClass = "rounded-[25px] border-2 p-4 sm:p-5";
 
   if (isLoading && !data) {
     return (
-      <div
-        className={cardClass}
-        style={{
-          backgroundColor: "var(--app-card)",
-          borderColor: "var(--app-border)",
-        }}
-      >
-        <div className="flex items-center justify-center gap-2 py-10">
-          <Loader2
-            className="h-5 w-5 animate-spin"
-            style={{ color: "var(--app-accent)" }}
-          />
-          <span className="text-sm font-medium">
-            Loading live mastery tracker from Supabase...
-          </span>
+      <div className="space-y-5">
+        <div
+          className={cardClass}
+          style={{
+            backgroundColor: "var(--app-card)",
+            borderColor: "var(--app-border)",
+          }}
+        >
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-2.5">
+              <div className="h-4 w-36 animate-pulse rounded-full bg-[#1A1A1A]" />
+              <div className="h-8 w-56 animate-pulse rounded-[12px] bg-[#1A1A1A]" />
+              <div className="h-4 w-44 animate-pulse rounded-[10px] bg-[#1A1A1A]" />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <div className="h-10 w-24 animate-pulse rounded-[25px] bg-[#1A1A1A]" />
+              <div className="h-10 w-32 animate-pulse rounded-[25px] bg-[#1A1A1A]" />
+              <div className="h-10 w-44 animate-pulse rounded-[25px] bg-[#1A1A1A]" />
+            </div>
+          </div>
+          <div className="mt-5 h-3.5 w-full animate-pulse rounded-[25px] bg-[#1A1A1A]" />
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          <div
+            className={cardClass}
+            style={{
+              backgroundColor: "var(--app-card)",
+              borderColor: "var(--app-border)",
+            }}
+          >
+            <div className="h-5 w-40 animate-pulse rounded-[10px] bg-[#1A1A1A]" />
+            <div className="mt-4 space-y-3">
+              <div className="h-16 w-full animate-pulse rounded-[20px] bg-[#1A1A1A]" />
+              <div className="h-16 w-full animate-pulse rounded-[20px] bg-[#1A1A1A]" />
+            </div>
+          </div>
+          <div
+            className={cardClass}
+            style={{
+              backgroundColor: "var(--app-card)",
+              borderColor: "var(--app-border)",
+            }}
+          >
+            <div className="h-5 w-44 animate-pulse rounded-[10px] bg-[#1A1A1A]" />
+            <div className="mt-4 space-y-3">
+              <div className="h-16 w-full animate-pulse rounded-[20px] bg-[#1A1A1A]" />
+              <div className="h-16 w-full animate-pulse rounded-[20px] bg-[#1A1A1A]" />
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -194,56 +246,49 @@ export function MasteryDashboardTab({
 
   if (showCheatSheet && data) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-4 text-white">
         <div className="no-print flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setShowCheatSheet(false)}
-            className="inline-flex items-center gap-1.5 rounded-xl border px-4 py-2.5 text-sm font-semibold"
-            style={{
-              backgroundColor: "var(--app-card)",
-              borderColor: "var(--app-border)",
-              color: "var(--app-text)",
-            }}
+            className="inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#363636] bg-[#161616] px-4 py-2.5 font-heading text-sm font-semibold text-white transition hover:border-[#FFAE00]"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" strokeWidth={2} />
             <span>Back to Dashboard</span>
           </button>
 
           <button
             type="button"
             onClick={() => exportMasteryCheatSheetPdf(data, student)}
-            className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold"
-            style={{
-              backgroundColor: "var(--app-accent)",
-              color: "#09090B",
-            }}
+            className="inline-flex items-center gap-2 rounded-[25px] border-2 border-[#363636] bg-[#FFAE00] px-5 py-2.5 font-heading text-sm font-bold text-[#101010] transition hover:bg-[#FF8000]"
           >
-            <Download className="h-4 w-4" />
+            <Download className="h-4 w-4" strokeWidth={2} />
             <span>Download A4 PDF Cheat Sheet</span>
           </button>
         </div>
 
         <article
-          className="print-card rounded-2xl border p-5 sm:p-7"
-          style={{
-            backgroundColor: "var(--app-card)",
-            borderColor: "var(--app-border)",
-          }}
+          className="print-card rounded-[25px] border-2 border-[#363636] bg-[#161616] p-5 sm:p-7"
         >
-          <div className="border-b pb-4" style={{ borderColor: "var(--app-border)" }}>
-            <h2 className="text-xl font-bold sm:text-2xl">
+          <div className="border-b-2 border-[#363636] pb-4">
+            <h2 className="font-heading text-xl font-bold text-white sm:text-2xl">
               Aapka Teacher — Exam Revision Cheat Sheet
             </h2>
-            <p className="mt-1 text-sm" style={{ color: "var(--app-muted)" }}>
-              Learner: {student?.name} • {formatStudyLevelLabel(student?.grade)} •{" "}
-              {student?.board} • Overall Readiness: {data.overallReadiness}%
+            <p className="mt-1 text-sm text-white/80">
+              Learner: {student?.name}
+              {student?.grade && student.grade !== "General"
+                ? ` • ${formatStudyLevelLabel(student.grade)}`
+                : ""}
+              {student?.board && student.board !== "General"
+                ? ` • ${student.board}`
+                : ""}{" "}
+              • Overall Readiness: {data.overallReadiness}%
             </p>
           </div>
 
           <div className="mt-5 space-y-5">
             {data.mastery.length === 0 && data.sessions.length === 0 ? (
-              <p className="text-sm" style={{ color: "var(--app-muted)" }}>
+              <p className="text-sm text-white/70">
                 Scan a page, upload PDF slides, or complete an Urdu viva round
                 to populate your study cheat sheet.
               </p>
@@ -252,25 +297,21 @@ export function MasteryDashboardTab({
                 {data.mastery.map((item) => (
                   <div
                     key={item.id}
-                    className="print-card rounded-xl border p-4"
-                    style={{
-                      backgroundColor: "var(--app-card-elevated)",
-                      borderColor: "var(--app-border)",
-                    }}
+                    className="print-card rounded-[25px] border-2 border-[#363636] bg-[#1A1A1A] p-4"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-bold">
+                      <h3 className="font-heading font-bold text-white">
                         [{item.subject}] {item.topic_name}
                       </h3>
-                      <span className="text-xs font-bold">
+                      <span className="rounded-[25px] border-2 border-[#363636] bg-[#FFAE00] px-2.5 py-0.5 text-xs font-bold text-[#101010]">
                         Mastery: {item.mastery_score}%
                       </span>
                     </div>
                     {item.revision_notes && (
-                      <p className="mt-1.5 text-sm">{item.revision_notes}</p>
+                      <p className="mt-1.5 text-sm text-white">{item.revision_notes}</p>
                     )}
                     {item.weak_concepts.length > 0 && (
-                      <p className="mt-1.5 text-xs font-semibold text-amber-400">
+                      <p className="mt-1.5 text-xs font-semibold text-[#FFAE00]">
                         Revise Carefully: {item.weak_concepts.join(" • ")}
                       </p>
                     )}
@@ -280,19 +321,15 @@ export function MasteryDashboardTab({
                 {data.sessions.slice(0, 5).map((session) => (
                   <div
                     key={session.id}
-                    className="print-card rounded-xl border p-4"
-                    style={{
-                      backgroundColor: "var(--app-card-elevated)",
-                      borderColor: "var(--app-border)",
-                    }}
+                    className="print-card rounded-[25px] border-2 border-[#363636] bg-[#1A1A1A] p-4"
                   >
-                    <h4 className="font-bold">
+                    <h4 className="font-heading font-bold text-white">
                       {session.subject}: {session.topic_title}
                     </h4>
-                    <p dir="rtl" className="urdu-text mt-2 text-right text-sm">
+                    <p dir="rtl" className="urdu-text mt-2 text-right text-sm text-white">
                       {session.explanation_urdu}
                     </p>
-                    <p className="mt-2 text-xs sm:text-sm">
+                    <p className="mt-2 text-xs text-white/90 sm:text-sm">
                       {session.explanation_english}
                     </p>
                   </div>
@@ -306,13 +343,88 @@ export function MasteryDashboardTab({
   }
 
   const readiness = data?.overallReadiness ?? 0;
+  const isEmpty =
+    !isLoading &&
+    (data?.sessions.length ?? 0) === 0 &&
+    (data?.mastery.length ?? 0) === 0;
+
+  if (isEmpty) {
+    return (
+      <div className="space-y-4" style={{ color: "var(--app-text)" }}>
+        {error && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[25px] border-2 px-4 py-3 text-sm text-[#FFAE00]"
+            style={{
+              backgroundColor: "var(--app-card)",
+              borderColor: "var(--app-border)",
+            }}
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => void fetchDashboard()}
+              className="whitespace-nowrap rounded-[20px] border px-3 py-1 text-xs font-semibold hover:border-[#FFAE00]"
+              style={{
+                backgroundColor: "var(--app-card-elevated)",
+                borderColor: "var(--app-border)",
+                color: "var(--app-text)",
+              }}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        <section
+          className="rounded-[25px] border-2 px-6 py-12 text-center sm:px-10 sm:py-16"
+          style={{
+            backgroundColor: "var(--app-card)",
+            borderColor: "var(--app-border)",
+          }}
+        >
+          <div
+            className="mx-auto flex h-12 w-12 items-center justify-center rounded-[14px] border-2 text-[#FFAE00]"
+            style={{
+              backgroundColor: "var(--app-card-elevated)",
+              borderColor: "var(--app-border)",
+            }}
+          >
+            <BookOpen className="h-6 w-6" strokeWidth={2} />
+          </div>
+          <h2
+            className="mt-4 font-['Poppins'] text-xl font-bold sm:text-2xl"
+            style={{ color: "var(--app-text)" }}
+          >
+            No Study Sessions Yet
+          </h2>
+          <p
+            className="mx-auto mt-2 max-w-md text-sm leading-relaxed"
+            style={{ color: "var(--app-muted)" }}
+          >
+            Scan your notes, upload lecture slides, or type any topic in Scan &amp; Learn to unlock your mastery scores and revision cheat sheets.
+          </p>
+          <div className="mt-6 flex justify-center">
+            <button
+              type="button"
+              onClick={() => onStartFirstLesson?.()}
+              className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[25px] bg-[#FFAE00] px-6 py-3 font-['Poppins'] text-sm font-bold text-[#101010] transition-colors hover:bg-[#FF8000] sm:text-base"
+            >
+              <span>Start Your First Lesson</span>
+              <ArrowRight className="h-4 w-4 shrink-0" strokeWidth={2} />
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5" style={{ color: "var(--app-text)" }}>
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-red-500/60 bg-red-500/10 px-4 py-3 text-sm text-red-400"
+          className="rounded-[25px] border-2 border-red-500 bg-red-500/10 px-4 py-3 text-sm text-red-400"
         >
           {error}
         </div>
@@ -328,21 +440,20 @@ export function MasteryDashboardTab({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <Award
-                className="h-5 w-5"
-                style={{ color: "var(--app-accent)" }}
-              />
-              <span
-                className="text-xs font-bold uppercase tracking-wider"
-                style={{ color: "var(--app-accent)" }}
-              >
-                {formatStudyLevelLabel(student?.grade)} • {student?.board}
+              <Award className="h-5 w-5 text-[#FFAE00]" strokeWidth={2} />
+              <span className="font-heading text-xs font-bold uppercase tracking-wider text-[#FFAE00]">
+                {student?.grade && student.grade !== "General"
+                  ? `${formatStudyLevelLabel(student.grade)} • `
+                  : ""}
+                {student?.board && student.board !== "General"
+                  ? `${student.board}`
+                  : "Exam Readiness"}
               </span>
             </div>
-            <h2 className="mt-1 text-2xl font-bold sm:text-3xl">
+            <h2 className="mt-1 font-heading text-2xl font-bold text-white sm:text-3xl">
               {readiness}% Exam Readiness
             </h2>
-            <p className="mt-1 text-sm" style={{ color: "var(--app-muted)" }}>
+            <p className="mt-1 text-sm text-white/80">
               {data?.mastery.length ?? 0} topics tracked •{" "}
               {data?.sessions.length ?? 0} study scans saved
             </p>
@@ -352,63 +463,46 @@ export function MasteryDashboardTab({
             <button
               type="button"
               onClick={() => void fetchDashboard()}
-              className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold sm:text-sm"
-              style={{
-                backgroundColor: "var(--app-card-elevated)",
-                borderColor: "var(--app-border)",
-                color: "var(--app-text)",
-              }}
+              className="inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#363636] bg-[#1A1A1A] px-3 py-2.5 font-heading text-xs font-semibold text-white transition hover:border-[#FFAE00] sm:text-sm"
             >
-              <RefreshCw className="h-4 w-4" />
+              <RefreshCw className="h-4 w-4" strokeWidth={2} />
               <span>Refresh</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowCheatSheet(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold sm:text-sm"
-              style={{
-                backgroundColor: "var(--app-card-elevated)",
-                borderColor: "var(--app-border)",
-                color: "var(--app-text)",
-              }}
+              className="inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#363636] bg-[#1A1A1A] px-3 py-2.5 font-heading text-xs font-semibold text-white transition hover:border-[#FFAE00] sm:text-sm"
             >
-              <Printer className="h-4 w-4" />
+              <Printer className="h-4 w-4" strokeWidth={2} />
               <span>Preview Sheet</span>
             </button>
 
             <button
               type="button"
               onClick={handlePrintCheatSheet}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold sm:text-sm ${
+              className={`inline-flex items-center gap-2 rounded-[25px] border-2 border-[#363636] bg-[#FFAE00] px-4 py-2.5 font-heading text-xs font-bold text-[#101010] transition hover:bg-[#FF8000] sm:text-sm ${
                 isLowVision || isVoice ? "min-h-[54px] text-base" : ""
               }`}
-              style={{
-                backgroundColor: "var(--app-accent)",
-                color: "#09090B",
-              }}
             >
-              <Download className="h-4 w-4" />
+              <Download className="h-4 w-4" strokeWidth={2} />
               <span>Download A4 Cheat Sheet PDF</span>
             </button>
           </div>
         </div>
 
         <div
-          className="mt-4 h-3.5 w-full overflow-hidden rounded-full border"
+          className="mt-4 h-3.5 w-full overflow-hidden rounded-[25px] border-2"
           style={{
             backgroundColor: "var(--app-card-elevated)",
             borderColor: "var(--app-border)",
           }}
         >
           <div
-            className="h-full rounded-full transition-all duration-500"
+            className="h-full rounded-[25px] transition-all duration-500"
             style={{
               width: `${readiness}%`,
-              backgroundColor:
-                readiness >= 70
-                  ? "var(--app-accent-secondary)"
-                  : "var(--app-accent)",
+              backgroundColor: readiness >= 70 ? "#FF8000" : "#FFAE00",
             }}
           />
         </div>
@@ -422,7 +516,7 @@ export function MasteryDashboardTab({
                 "ur"
               )
             }
-            className="mt-4 w-full rounded-xl border-2 border-amber-500 py-3 text-base font-bold text-amber-400"
+            className="mt-4 w-full rounded-[25px] border-2 border-[#FFAE00] bg-[#1A1A1A] py-3 font-heading text-base font-bold text-[#FFAE00]"
           >
             Read Readiness Summary in Urdu
           </button>
@@ -436,8 +530,8 @@ export function MasteryDashboardTab({
           borderColor: "var(--app-border)",
         }}
       >
-        <h3 className="mb-3 flex items-center gap-2 text-base font-bold sm:text-lg">
-          <AlertTriangle className="h-5 w-5 text-amber-400" />
+        <h3 className="mb-3 flex items-center gap-2 font-heading text-base font-bold sm:text-lg" style={{ color: "var(--app-text)" }}>
+          <AlertTriangle className="h-5 w-5 text-[#FFAE00]" strokeWidth={2} />
           <span>Weak Concepts to Revise</span>
         </h3>
 
@@ -451,14 +545,18 @@ export function MasteryDashboardTab({
             {weakConceptEntries.map((entry, idx) => (
               <div
                 key={`${entry.subject}-${entry.topicName}-${idx}`}
-                className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4"
+                className="rounded-[25px] border-2 p-4"
+                style={{
+                  backgroundColor: "var(--app-card-elevated)",
+                  borderColor: "var(--app-border)",
+                }}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <span className="text-xs font-bold uppercase text-amber-400">
+                    <span className="font-heading text-xs font-bold uppercase text-[#FFAE00]">
                       {entry.subject} • {entry.score}% Mastery
                     </span>
-                    <h4 className="font-bold">{entry.topicName}</h4>
+                    <h4 className="font-heading font-bold text-white">{entry.topicName}</h4>
                   </div>
 
                   <button
@@ -470,9 +568,9 @@ export function MasteryDashboardTab({
                         entry.revisionNotes
                       )
                     }
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-zinc-950"
+                    className="inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#363636] bg-[#FFAE00] px-3 py-2 font-heading text-xs font-bold text-[#101010] transition hover:bg-[#FF8000]"
                   >
-                    <Mic className="h-3.5 w-3.5" />
+                    <Mic className="h-3.5 w-3.5" strokeWidth={2} />
                     <span>Practice Viva</span>
                   </button>
                 </div>
@@ -481,7 +579,7 @@ export function MasteryDashboardTab({
                   {entry.weakConcepts.map((wc) => (
                     <span
                       key={wc}
-                      className="rounded-md border border-amber-500/50 bg-zinc-950/60 px-2.5 py-0.5 text-xs font-semibold text-amber-200"
+                      className="rounded-[25px] border-2 border-[#363636] bg-[#101010] px-2.5 py-0.5 text-xs font-semibold text-white"
                     >
                       {wc}
                     </span>
@@ -489,7 +587,7 @@ export function MasteryDashboardTab({
                 </div>
 
                 {entry.revisionNotes && (
-                  <p className="mt-2 text-xs sm:text-sm" style={{ color: "var(--app-muted)" }}>
+                  <p className="mt-2 text-xs text-white/80 sm:text-sm">
                     {entry.revisionNotes}
                   </p>
                 )}
@@ -506,11 +604,8 @@ export function MasteryDashboardTab({
           borderColor: "var(--app-border)",
         }}
       >
-        <h3 className="mb-3 flex items-center gap-2 text-base font-bold sm:text-lg">
-          <TrendingUp
-            className="h-5 w-5"
-            style={{ color: "var(--app-accent-secondary)" }}
-          />
+        <h3 className="mb-3 flex items-center gap-2 font-heading text-base font-bold sm:text-lg" style={{ color: "var(--app-text)" }}>
+          <TrendingUp className="h-5 w-5 text-[#FF8000]" strokeWidth={2} />
           <span>Subject-Wise Topic Mastery</span>
         </h3>
 
@@ -522,58 +617,44 @@ export function MasteryDashboardTab({
           <div className="space-y-4">
             {groupedBySubject.map(([subj, records]) => (
               <div key={subj} className="space-y-2.5">
-                <h4
-                  className="text-xs font-bold uppercase tracking-wider"
-                  style={{ color: "var(--app-accent)" }}
-                >
+                <h4 className="font-heading text-xs font-bold uppercase tracking-wider text-[#FFAE00]">
                   {subj}
                 </h4>
 
                 {records.map((rec) => (
                   <div
                     key={rec.id}
-                    className="rounded-xl border p-3.5"
+                    className="rounded-[25px] border-2 p-3.5"
                     style={{
                       backgroundColor: "var(--app-card-elevated)",
                       borderColor: "var(--app-border)",
                     }}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold">{rec.topic_name}</span>
+                      <span className="font-semibold text-white">{rec.topic_name}</span>
                       <span
-                        className="text-sm font-bold"
+                        className="font-heading text-sm font-bold"
                         style={{
-                          color:
-                            rec.mastery_score >= 70
-                              ? "var(--app-accent-secondary)"
-                              : "var(--app-accent)",
+                          color: rec.mastery_score >= 70 ? "#FF8000" : "#FFAE00",
                         }}
                       >
                         {rec.mastery_score}%
                       </span>
                     </div>
 
-                    <div
-                      className="mt-2 h-2 w-full overflow-hidden rounded-full"
-                      style={{ backgroundColor: "var(--app-card)" }}
-                    >
+                    <div className="mt-2 h-2 w-full overflow-hidden rounded-[25px] border border-[#363636] bg-[#101010]">
                       <div
-                        className="h-full rounded-full"
+                        className="h-full rounded-[25px]"
                         style={{
                           width: `${rec.mastery_score}%`,
                           backgroundColor:
-                            rec.mastery_score >= 70
-                              ? "var(--app-accent-secondary)"
-                              : "var(--app-accent)",
+                            rec.mastery_score >= 70 ? "#FF8000" : "#FFAE00",
                         }}
                       />
                     </div>
 
                     {rec.revision_notes && (
-                      <p
-                        className="mt-2 text-xs"
-                        style={{ color: "var(--app-muted)" }}
-                      >
+                      <p className="mt-2 text-xs text-white/80">
                         {rec.revision_notes}
                       </p>
                     )}
@@ -592,11 +673,8 @@ export function MasteryDashboardTab({
           borderColor: "var(--app-border)",
         }}
       >
-        <h3 className="mb-3 flex items-center gap-2 text-base font-bold sm:text-lg">
-          <FileText
-            className="h-5 w-5"
-            style={{ color: "var(--app-accent)" }}
-          />
+        <h3 className="mb-3 flex items-center gap-2 font-heading text-base font-bold sm:text-lg" style={{ color: "var(--app-text)" }}>
+          <FileText className="h-5 w-5 text-[#FFAE00]" strokeWidth={2} />
           <span>Recent Scanned Sessions</span>
         </h3>
 
@@ -611,24 +689,18 @@ export function MasteryDashboardTab({
               return (
                 <div
                   key={session.id}
-                  className="flex flex-col justify-between gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center"
+                  className="flex flex-col justify-between gap-3 rounded-[25px] border-2 p-3.5 sm:flex-row sm:items-center"
                   style={{
                     backgroundColor: "var(--app-card-elevated)",
                     borderColor: "var(--app-border)",
                   }}
                 >
                   <div>
-                    <span
-                      className="text-xs font-bold uppercase"
-                      style={{ color: "var(--app-accent-secondary)" }}
-                    >
+                    <span className="font-heading text-xs font-bold uppercase text-[#FF8000]">
                       {session.subject}
                     </span>
-                    <p className="font-bold">{session.topic_title}</p>
-                    <p
-                      className="text-xs"
-                      style={{ color: "var(--app-muted)" }}
-                    >
+                    <p className="font-bold text-white">{session.topic_title}</p>
+                    <p className="text-xs text-white/70">
                       {new Date(session.created_at).toLocaleDateString()} •{" "}
                       {Array.isArray(session.board_questions)
                         ? session.board_questions.length
@@ -641,27 +713,18 @@ export function MasteryDashboardTab({
                     <button
                       type="button"
                       onClick={() => onOpenSession(lesson)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold"
-                      style={{
-                        backgroundColor: "var(--app-card)",
-                        borderColor: "var(--app-border)",
-                        color: "var(--app-text)",
-                      }}
+                      className="inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#363636] bg-[#101010] px-3 py-2 font-heading text-xs font-semibold text-white transition hover:border-[#FFAE00]"
                     >
-                      <BookOpen className="h-3.5 w-3.5" />
+                      <BookOpen className="h-3.5 w-3.5" strokeWidth={2} />
                       <span>Review Lesson</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => onStartVivaFromTopic(lesson)}
-                      className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold"
-                      style={{
-                        backgroundColor: "var(--app-accent)",
-                        color: "#09090B",
-                      }}
+                      className="inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#363636] bg-[#FFAE00] px-3 py-2 font-heading text-xs font-bold text-[#101010] transition hover:bg-[#FF8000]"
                     >
-                      <Mic className="h-3.5 w-3.5" />
+                      <Mic className="h-3.5 w-3.5" strokeWidth={2} />
                       <span>Urdu Viva</span>
                     </button>
                   </div>

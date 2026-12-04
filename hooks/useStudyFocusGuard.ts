@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAccessibility } from "@/components/AccessibilityProvider";
+import { audioController } from "@/lib/audioController";
 import type { TeacherEmotion } from "@/types";
 
 export const TAB_SWITCH_URDU =
-  "براہ کرم ڈسکشن کے دوران کوئی دوسری چیز یا ٹیب اوپن نہ کریں، اسی ٹاپک پر فوکس کریں۔";
+  "آپ نے ٹیب چینج کیا ہے، کیا آپ کو اس ٹاپک میں کوئی کنفیوژن ہے؟ مجھ سے پوچھ لیں، میں سمجھا دوں گا۔";
 export const TAB_SWITCH_ROMAN =
-  "Kindly discussion ke dauran koi doosri cheez ya tab open na karein, is topic par focus karein.";
+  "Aap ne tab change kiya hai — kya aapko koi confusion hai? Mujhse pooch lein, main samjha dunga.";
 
 export const SILENCE_CHECKIN_URDU =
   "لگتا ہے آپ سوچ رہے ہیں، کیا آپ کو کوئی مسئلہ یا سوال ہے؟ بلا جھجھک پوچھ لیں، میں مدد کے لیے ہوں۔";
@@ -25,8 +27,8 @@ interface UseStudyFocusGuardOptions {
   isBusy: boolean;
   isTeacherSpeaking: boolean;
   turnKey: string | number;
-  speakAlert: (text: string, emotion: TeacherEmotion) => Promise<void> | void;
-  prefetchAlert: (text: string, emotion: TeacherEmotion) => void;
+  speakAlert?: (text: string, emotion: TeacherEmotion) => Promise<void> | void;
+  prefetchAlert?: (text: string, emotion: TeacherEmotion) => void;
   onBeforeAlertSpeak?: () => void;
 }
 
@@ -42,9 +44,12 @@ export function useStudyFocusGuard({
   prefetchAlert,
   onBeforeAlertSpeak,
 }: UseStudyFocusGuardOptions) {
-  const [guardEnabled, setGuardEnabled] = useState(true);
+  const { focusGuardEnabled, toggleFocusGuard } = useAccessibility();
   const [activeAlert, setActiveAlert] = useState<FocusGuardAlert | null>(null);
   const [activityTick, setActivityTick] = useState(0);
+
+  const enabledRef = useRef<boolean>(focusGuardEnabled);
+  enabledRef.current = focusGuardEnabled;
 
   const lastTabWarnAtRef = useRef<number>(0);
   const pendingTabVoiceRef = useRef<boolean>(false);
@@ -58,19 +63,45 @@ export function useStudyFocusGuard({
   prefetchAlertRef.current = prefetchAlert;
   onBeforeAlertSpeakRef.current = onBeforeAlertSpeak;
 
+  const isCurrentlyEnabled = useCallback(() => {
+    if (!enabledRef.current) {
+      return false;
+    }
+    if (
+      typeof window !== "undefined" &&
+      localStorage.getItem("aapka_teacher_focus_guard") === "0"
+    ) {
+      return false;
+    }
+    return true;
+  }, []);
+
   useEffect(() => {
     silenceTriggeredForTurnRef.current = false;
   }, [turnKey]);
 
   useEffect(() => {
-    if (isActive && guardEnabled && !prefetchedRef.current) {
-      prefetchedRef.current = true;
-      prefetchAlertRef.current(TAB_SWITCH_URDU, "encouraging");
-      prefetchAlertRef.current(SILENCE_CHECKIN_URDU, "empathetic");
+    if (!focusGuardEnabled) {
+      pendingTabVoiceRef.current = false;
+      setActiveAlert(null);
+      audioController.stop();
     }
-  }, [guardEnabled, isActive]);
+  }, [focusGuardEnabled]);
+
+  useEffect(() => {
+    if (isActive && focusGuardEnabled && !prefetchedRef.current) {
+      prefetchedRef.current = true;
+      audioController.prefetch(TAB_SWITCH_URDU, "ur", { emotion: "empathetic" });
+      audioController.prefetch(SILENCE_CHECKIN_URDU, "ur", {
+        emotion: "empathetic",
+      });
+      prefetchAlertRef.current?.(TAB_SWITCH_URDU, "empathetic");
+      prefetchAlertRef.current?.(SILENCE_CHECKIN_URDU, "empathetic");
+    }
+  }, [focusGuardEnabled, isActive]);
 
   const dismissAlert = useCallback(() => {
+    audioController.stop();
     setActiveAlert(null);
   }, []);
 
@@ -79,17 +110,29 @@ export function useStudyFocusGuard({
   }, []);
 
   const toggleGuard = useCallback(() => {
-    setGuardEnabled((prev) => {
-      const next = !prev;
-      if (!next) {
-        setActiveAlert(null);
-        pendingTabVoiceRef.current = false;
+    toggleFocusGuard();
+  }, [toggleFocusGuard]);
+
+  const playVoiceAlert = useCallback(
+    (text: string, emotion: TeacherEmotion) => {
+      if (!isCurrentlyEnabled()) {
+        return;
       }
-      return next;
-    });
-  }, []);
+      onBeforeAlertSpeakRef.current?.();
+      if (speakAlertRef.current) {
+        void speakAlertRef.current(text, emotion);
+      } else {
+        void audioController.speak(text, "ur", { emotion });
+      }
+    },
+    [isCurrentlyEnabled]
+  );
 
   const triggerTabWarning = useCallback(() => {
+    if (!isCurrentlyEnabled()) {
+      pendingTabVoiceRef.current = false;
+      return;
+    }
     const now = Date.now();
     if (now - lastTabWarnAtRef.current < TAB_COOLDOWN_MS) {
       return;
@@ -107,34 +150,43 @@ export function useStudyFocusGuard({
       return;
     }
 
-    onBeforeAlertSpeakRef.current?.();
-    void speakAlertRef.current(TAB_SWITCH_URDU, "encouraging");
-  }, []);
+    playVoiceAlert(TAB_SWITCH_URDU, "empathetic");
+  }, [isCurrentlyEnabled, playVoiceAlert]);
 
   useEffect(() => {
-    if (!isActive || !guardEnabled) {
+    if (!isActive || !focusGuardEnabled) {
       return;
     }
 
     const handleVisibilityChange = () => {
+      if (!isCurrentlyEnabled()) {
+        pendingTabVoiceRef.current = false;
+        return;
+      }
       if (document.hidden) {
         triggerTabWarning();
       } else if (pendingTabVoiceRef.current) {
         pendingTabVoiceRef.current = false;
-        onBeforeAlertSpeakRef.current?.();
-        void speakAlertRef.current(TAB_SWITCH_URDU, "encouraging");
+        playVoiceAlert(TAB_SWITCH_URDU, "empathetic");
       }
     };
 
     const handleBlur = () => {
+      if (!isCurrentlyEnabled()) {
+        pendingTabVoiceRef.current = false;
+        return;
+      }
       triggerTabWarning();
     };
 
     const handleFocus = () => {
+      if (!isCurrentlyEnabled()) {
+        pendingTabVoiceRef.current = false;
+        return;
+      }
       if (pendingTabVoiceRef.current && !document.hidden) {
         pendingTabVoiceRef.current = false;
-        onBeforeAlertSpeakRef.current?.();
-        void speakAlertRef.current(TAB_SWITCH_URDU, "encouraging");
+        playVoiceAlert(TAB_SWITCH_URDU, "empathetic");
       }
     };
 
@@ -146,12 +198,18 @@ export function useStudyFocusGuard({
       window.removeEventListener("blur", handleBlur);
       window.removeEventListener("focus", handleFocus);
     };
-  }, [guardEnabled, isActive, triggerTabWarning]);
+  }, [
+    focusGuardEnabled,
+    isActive,
+    isCurrentlyEnabled,
+    playVoiceAlert,
+    triggerTabWarning,
+  ]);
 
   useEffect(() => {
     if (
       !isActive ||
-      !guardEnabled ||
+      !focusGuardEnabled ||
       isBusy ||
       isTeacherSpeaking ||
       silenceTriggeredForTurnRef.current
@@ -160,7 +218,7 @@ export function useStudyFocusGuard({
     }
 
     const timer = setTimeout(() => {
-      if (silenceTriggeredForTurnRef.current) {
+      if (!isCurrentlyEnabled() || silenceTriggeredForTurnRef.current) {
         return;
       }
       silenceTriggeredForTurnRef.current = true;
@@ -170,15 +228,23 @@ export function useStudyFocusGuard({
         roman: SILENCE_CHECKIN_ROMAN,
         timestamp: Date.now(),
       });
-      onBeforeAlertSpeakRef.current?.();
-      void speakAlertRef.current(SILENCE_CHECKIN_URDU, "empathetic");
+      playVoiceAlert(SILENCE_CHECKIN_URDU, "empathetic");
     }, SILENCE_TIMEOUT_MS);
 
     return () => clearTimeout(timer);
-  }, [activityTick, guardEnabled, isActive, isBusy, isTeacherSpeaking, turnKey]);
+  }, [
+    activityTick,
+    focusGuardEnabled,
+    isActive,
+    isBusy,
+    isCurrentlyEnabled,
+    isTeacherSpeaking,
+    playVoiceAlert,
+    turnKey,
+  ]);
 
   return {
-    guardEnabled,
+    guardEnabled: focusGuardEnabled,
     toggleGuard,
     activeAlert,
     dismissAlert,

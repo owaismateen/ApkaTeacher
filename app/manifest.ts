@@ -5,31 +5,37 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Aapka Teacher — Urdu Voice & Vision AI Study Tutor",
     short_name: "Aapka Teacher",
     description:
-      "Accessible Urdu Voice and Vision AI Study Tutor for School, College, University (BS/MS), Entry Tests, and Self-Learners.",
+      "Your Bilingual Urdu & English AI Study Partner for School, College, University, and Exam Prep.",
     start_url: "/",
     display: "standalone",
     orientation: "portrait",
-    background_color: "#09090B",
-    theme_color: "#09090B",
+    background_color: "#101010",
+    theme_color: "#101010",
     categories: ["education", "accessibility", "productivity"],
     icons: [
+      {
+        src: "/icons/icon-192.png",
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/icons/icon-512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/icons/icon-512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "maskable",
+      },
       {
         src: "/icons/icon.svg",
         sizes: "any",
         type: "image/svg+xml",
         purpose: "any",
-      },
-      {
-        src: "/icons/icon.svg",
-        sizes: "192x192",
-        type: "image/svg+xml",
-        purpose: "maskable",
-      },
-      {
-        src: "/icons/icon.svg",
-        sizes: "512x512",
-        type: "image/svg+xml",
-        purpose: "maskable",
       },
     ],
   };

@@ -17,9 +17,18 @@ type CachedClipEntry =
 
 const MAX_CACHE_ENTRIES = 100;
 
+function sanitizeSpeechPayload(raw: string): string {
+  return raw
+    .replace(
+      /^Read the following (?:Pakistani Urdu lesson|English) text aloud[\s\S]*?:\s*/i,
+      ""
+    )
+    .trim();
+}
+
 function splitFirstSegmentUnderLimit(
   text: string,
-  maxLen = 135
+  maxLen = 120
 ): [string, string] {
   if (text.length <= maxLen) {
     return [text, ""];
@@ -42,7 +51,7 @@ export function splitIntoSpeechChunks(text: string): string[] {
   if (!clean) {
     return [];
   }
-  if (clean.length <= 135) {
+  if (clean.length <= 120) {
     return [clean];
   }
 
@@ -56,7 +65,7 @@ export function splitIntoSpeechChunks(text: string): string[] {
   }
 
   const chunks: string[] = [];
-  const [firstHead, firstTail] = splitFirstSegmentUnderLimit(sentences[0], 135);
+  const [firstHead, firstTail] = splitFirstSegmentUnderLimit(sentences[0], 120);
   if (firstHead) {
     chunks.push(firstHead);
   }
@@ -324,7 +333,7 @@ class AudioControllerSingleton {
     if (typeof window === "undefined") {
       return;
     }
-    const clean = text.trim();
+    const clean = sanitizeSpeechPayload(text);
     if (!clean) {
       return;
     }
@@ -384,7 +393,12 @@ class AudioControllerSingleton {
         window.speechSynthesis.cancel();
       } catch {}
 
-      const utterance = new SpeechSynthesisUtterance(text);
+      const cleanChunk = sanitizeSpeechPayload(text);
+      if (!cleanChunk) {
+        resolve(false);
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(cleanChunk);
       const voices = window.speechSynthesis.getVoices();
       const targetPrefix = lang === "en" ? "en" : "ur";
       const isMaleVoiceName = (name: string) =>
@@ -515,7 +529,7 @@ class AudioControllerSingleton {
     lang: "ur" | "en" = "ur",
     options?: AudioSpeakOptions
   ): Promise<boolean> {
-    const cleanText = text.trim();
+    const cleanText = sanitizeSpeechPayload(text);
     if (!cleanText) {
       return false;
     }

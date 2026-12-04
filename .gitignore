@@ -3,6 +3,12 @@ node_modules
 out
 .env*.local
 .env
+.env.*
+!.env.local.example
+*.pem
+*.key
+*credentials*.json
+*service-account*.json
 *.tsbuildinfo
 next-env.d.ts
 

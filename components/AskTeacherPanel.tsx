@@ -28,6 +28,7 @@ import {
 } from "@/components/FocusGuardBanner";
 import { useStudyFocusGuard } from "@/hooks/useStudyFocusGuard";
 import { useVoiceRecorderVad } from "@/hooks/useVoiceRecorderVad";
+import { audioController } from "@/lib/audioController";
 import type {
   AskTeacherMessage,
   AskTeacherResponse,
@@ -229,6 +230,9 @@ export function AskTeacherPanel({
   );
 
   const recorder = useVoiceRecorderVad({
+    onTranscriptReady: async (transcript) => {
+      await sendQuestion({ questionText: transcript });
+    },
     onAudioReady: async (audioBase64, audioMimeType) => {
       await sendQuestion({ audioBase64, audioMimeType });
     },
@@ -278,6 +282,7 @@ export function AskTeacherPanel({
     setIsLiveTalk((prev) => (prev ? false : prev));
     clearLiveTimer();
     recorderStop(true);
+    audioController.stop();
     stopSpeaking();
   }, [clearLiveTimer, recorderStop, stopSpeaking]);
 
@@ -293,6 +298,7 @@ export function AskTeacherPanel({
       mountedRef.current = false;
       liveTalkRef.current = false;
       clearLiveTimer();
+      audioController.stop();
       stopSpeaking();
     };
   }, [clearLiveTimer, stopSpeaking]);
@@ -307,6 +313,7 @@ export function AskTeacherPanel({
     }
     setError(null);
     clearLiveTimer();
+    audioController.stop();
     stopSpeaking();
     liveTalkRef.current = true;
     setIsLiveTalk(true);
@@ -320,6 +327,7 @@ export function AskTeacherPanel({
 
   const handleInterruptTeacher = () => {
     clearLiveTimer();
+    audioController.stop();
     stopSpeaking();
     if (liveTalkRef.current && !isLoading) {
       liveRestartTimerRef.current = setTimeout(() => {
@@ -335,6 +343,7 @@ export function AskTeacherPanel({
       recorder.stopRecording(false);
     } else {
       clearLiveTimer();
+      audioController.stop();
       stopSpeaking();
       void recorder.startRecording(liveTalkRef.current);
     }
@@ -376,9 +385,7 @@ export function AskTeacherPanel({
         ? "Teacher is speaking..."
         : "Hands-free ready";
 
-  const cardClass = `rounded-2xl p-4 sm:p-5 ${
-    isLowVision ? "border-4 border-[#FACC15]" : "border"
-  }`;
+  const cardClass = "rounded-[25px] border-2 p-5 sm:p-7";
 
   return (
     <section
@@ -386,29 +393,29 @@ export function AskTeacherPanel({
       style={{
         backgroundColor: "var(--app-card)",
         borderColor: "var(--app-border)",
+        color: "var(--app-text)",
       }}
     >
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
             <MessageSquare
-              className="h-5 w-5"
-              style={{ color: "var(--app-accent)" }}
+              className="h-5 w-5 text-[#FFAE00]"
+              strokeWidth={2}
             />
-            <h4 className="text-base font-bold sm:text-lg">
-              Ask Aapka Teacher About This Topic
+            <h4
+              className="font-['Poppins'] text-base font-bold sm:text-lg"
+              style={{ color: "var(--app-text)" }}
+            >
+              Ask Teacher
             </h4>
           </div>
-          <p
-            className="mt-0.5 text-xs sm:text-sm"
-            style={{ color: "var(--app-muted)" }}
-          >
-            Open Q&amp;A on <strong>{topicTitle}</strong> — ask any confusion in
-            Urdu or English by voice, Live Talk, or text.
+          <p className="mt-0.5 text-sm" style={{ color: "var(--app-muted)" }}>
+            Topic: <strong style={{ color: "var(--app-text)" }}>{topicTitle}</strong>
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
           <FocusGuardToggle
             enabled={focusGuard.guardEnabled}
             onToggle={focusGuard.toggleGuard}
@@ -418,36 +425,52 @@ export function AskTeacherPanel({
             type="button"
             disabled={isLoading && !isLiveTalk}
             onClick={() => void toggleLiveMode()}
-            className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition disabled:opacity-50"
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[25px] px-4 text-sm font-medium transition disabled:opacity-50"
             style={{
-              backgroundColor: isLiveTalk ? "#EF4444" : "var(--app-accent)",
-              color: isLiveTalk ? "#FFFFFF" : "#09090B",
+              backgroundColor: isLiveTalk ? "#EF4444" : "#FFAE00",
+              color: isLiveTalk ? "#FFFFFF" : "#101010",
             }}
           >
             {isLiveTalk ? (
               <>
-                <PhoneOff className="h-3.5 w-3.5" />
-                <span>Stop Live Mode</span>
+                <PhoneOff className="h-4 w-4 shrink-0" strokeWidth={2} />
+                <span>Stop Live</span>
               </>
             ) : (
               <>
-                <PhoneCall className="h-3.5 w-3.5" />
-                <span>Live Talk Mode (Hands-Free)</span>
+                <PhoneCall className="h-4 w-4 shrink-0" strokeWidth={2} />
+                <span>Live Talk</span>
               </>
             )}
           </button>
 
+          <button
+            type="button"
+            onClick={() =>
+              recorder.setSpeechLang((prev) =>
+                prev === "ur-PK" ? "en-US" : "ur-PK"
+              )
+            }
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[25px] border-2 px-4 text-sm font-medium transition hover:border-[#FF8000]"
+            style={{
+              backgroundColor: "var(--app-card-elevated)",
+              borderColor: "var(--app-border)",
+              color: "var(--app-text)",
+            }}
+          >
+            <Mic className="h-4 w-4 shrink-0 text-[#FFAE00]" strokeWidth={2} />
+            <span>
+              {recorder.speechLang === "ur-PK" ? "Mic: Urdu" : "Mic: English"}
+            </span>
+          </button>
+
           <div
-            className="inline-flex items-center gap-1 rounded-xl border p-1"
+            className="inline-flex h-10 shrink-0 items-center gap-1 rounded-[25px] border-2 px-2"
             style={{
               backgroundColor: "var(--app-card-elevated)",
               borderColor: "var(--app-border)",
             }}
           >
-            <Gauge
-              className="ml-1.5 h-3.5 w-3.5"
-              style={{ color: "var(--app-muted)" }}
-            />
             {SPEED_OPTIONS.map((spd) => {
               const active = ttsSpeed === spd;
               return (
@@ -456,12 +479,10 @@ export function AskTeacherPanel({
                   type="button"
                   onClick={() => setTtsSpeed(spd)}
                   aria-pressed={active}
-                  className="rounded-lg px-2 py-1 text-xs font-bold transition"
+                  className="rounded-[18px] px-2.5 py-1 text-xs font-bold transition"
                   style={{
-                    backgroundColor: active
-                      ? "var(--app-accent)"
-                      : "transparent",
-                    color: active ? "#09090B" : "var(--app-text)",
+                    backgroundColor: active ? "#FFAE00" : "transparent",
+                    color: active ? "#101010" : "var(--app-text)",
                   }}
                 >
                   {spd}x
@@ -481,14 +502,14 @@ export function AskTeacherPanel({
                     : "urdu"
               )
             }
-            className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold"
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[25px] border-2 px-4 text-sm font-medium transition hover:border-[#FF8000]"
             style={{
               backgroundColor: "var(--app-card-elevated)",
               borderColor: "var(--app-border)",
               color: "var(--app-text)",
             }}
           >
-            <Languages className="h-3.5 w-3.5" />
+            <Languages className="h-4 w-4 shrink-0" strokeWidth={2} />
             <span>
               {scriptView === "urdu"
                 ? "Urdu"
@@ -502,15 +523,14 @@ export function AskTeacherPanel({
 
       {isLiveTalk && (
         <div
-          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[25px] border-2 border-[#FFAE00] px-3.5 py-2.5"
           style={{
             backgroundColor: "var(--app-card-elevated)",
-            borderColor: "var(--app-accent)",
           }}
         >
           <div className="flex items-center gap-2">
             <span className="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" />
-            <span className="text-xs font-bold sm:text-sm">
+            <span className="text-xs font-bold sm:text-sm" style={{ color: "var(--app-text)" }}>
               Live Call Active — {liveStatusText}
             </span>
           </div>
@@ -520,13 +540,9 @@ export function AskTeacherPanel({
               <button
                 type="button"
                 onClick={() => recorder.stopRecording(false)}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold"
-                style={{
-                  backgroundColor: "var(--app-accent)",
-                  color: "#09090B",
-                }}
+                className="inline-flex items-center gap-1 rounded-[25px] bg-[#FFAE00] px-2.5 py-1 text-xs font-bold text-[#101010] hover:bg-[#FF8000]"
               >
-                <Send className="h-3 w-3" />
+                <Send className="h-3 w-3" strokeWidth={2} />
                 <span>Send Now</span>
               </button>
             )}
@@ -534,9 +550,9 @@ export function AskTeacherPanel({
               <button
                 type="button"
                 onClick={handleInterruptTeacher}
-                className="inline-flex items-center gap-1 rounded-lg border border-amber-500/60 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-300"
+                className="relative z-20 inline-flex items-center gap-1 rounded-[25px] border-2 border-[#FFAE00] bg-[#FFAE00]/15 px-2.5 py-1 text-xs font-bold text-[#FFAE00]"
               >
-                <VolumeX className="h-3 w-3" />
+                <VolumeX className="h-3 w-3" strokeWidth={2} />
                 <span>Interrupt / Stop Teacher</span>
               </button>
             )}
@@ -556,16 +572,16 @@ export function AskTeacherPanel({
             type="button"
             disabled={isLoading || recorder.isRecording}
             onClick={() => void sendQuestion({ questionText: chip })}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition disabled:opacity-50 ${
-              isLowVision ? "border-2 text-sm min-h-[46px]" : ""
+            className={`inline-flex items-center gap-1.5 rounded-[25px] border-2 px-3 py-2 text-left text-xs font-semibold transition hover:border-[#FFAE00] disabled:opacity-50 ${
+              isLowVision ? "text-sm min-h-[46px]" : ""
             }`}
             style={{
               backgroundColor: "var(--app-card-elevated)",
-              borderColor: "var(--app-accent-secondary)",
+              borderColor: "var(--app-border)",
               color: "var(--app-accent-secondary)",
             }}
           >
-            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+            <Sparkles className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
             <span>{chip}</span>
           </button>
         ))}
@@ -578,25 +594,21 @@ export function AskTeacherPanel({
             return (
               <div
                 key={`${msg.timestamp}-${idx}`}
-                className={`rounded-2xl border p-3.5 sm:p-4 ${
+                className={`rounded-[25px] border-2 p-3.5 sm:p-4 ${
                   isModel ? "" : "ml-auto max-w-[90%]"
                 }`}
                 style={{
                   backgroundColor: isModel
                     ? "var(--app-card-elevated)"
                     : "var(--app-bg)",
-                  borderColor: isModel
-                    ? "var(--app-accent)"
-                    : "var(--app-border)",
+                  borderColor: isModel ? "#FFAE00" : "var(--app-border)",
                 }}
               >
                 <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                   <span
                     className="text-xs font-bold uppercase tracking-wider"
                     style={{
-                      color: isModel
-                        ? "var(--app-accent)"
-                        : "var(--app-accent-secondary)",
+                      color: isModel ? "#FFAE00" : "#FF8000",
                     }}
                   >
                     {isModel ? "Aapka Teacher" : student?.name || "You"}
@@ -609,22 +621,14 @@ export function AskTeacherPanel({
                           href={msg.sourceUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold underline-offset-2 hover:underline"
-                          style={{
-                            borderColor: "var(--app-border)",
-                            color: "var(--app-accent-secondary)",
-                          }}
+                          className="inline-flex items-center gap-1 rounded-[25px] border-2 border-[#363636] px-2.5 py-0.5 text-[11px] font-semibold text-[#FF8000] underline-offset-2 hover:underline"
                         >
                           <span>{msg.sourceLabel}</span>
-                          <ExternalLink className="h-3 w-3" />
+                          <ExternalLink className="h-3 w-3" strokeWidth={2} />
                         </a>
                       ) : (
                         <span
-                          className="rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
-                          style={{
-                            borderColor: "var(--app-border)",
-                            color: "var(--app-muted)",
-                          }}
+                          className="rounded-[25px] border-2 border-[#363636] px-2.5 py-0.5 text-[11px] font-semibold text-[#A1A1AA]"
                         >
                           {msg.sourceLabel}
                         </span>
@@ -634,27 +638,26 @@ export function AskTeacherPanel({
                     {isModel && msg.textUrdu && (
                       <button
                         type="button"
-                        onClick={() =>
-                          isSpeaking
-                            ? stopSpeaking()
-                            : void speakText(msg.textUrdu || "", "ur", {
-                                emotion: msg.emotion || "encouraging",
-                              })
-                        }
-                        className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold"
-                        style={{
-                          backgroundColor: "var(--app-accent-secondary)",
-                          color: "#09090B",
+                        onClick={() => {
+                          if (isSpeaking) {
+                            audioController.stop();
+                            stopSpeaking();
+                          } else {
+                            void speakText(msg.textUrdu || "", "ur", {
+                              emotion: msg.emotion || "encouraging",
+                            });
+                          }
                         }}
+                        className="relative z-20 inline-flex items-center gap-1.5 whitespace-nowrap rounded-[25px] bg-[#FFAE00] px-2.5 py-1 text-xs font-bold text-[#101010] hover:bg-[#FF8000]"
                       >
                         {isSpeaking ? (
                           <>
-                            <Pause className="h-3 w-3 fill-current" />
+                            <Pause className="h-3 w-3 fill-current" strokeWidth={2} />
                             <span>Pause</span>
                           </>
                         ) : (
                           <>
-                            <Play className="h-3 w-3 fill-current" />
+                            <Play className="h-3 w-3 fill-current" strokeWidth={2} />
                             <span>Listen</span>
                           </>
                         )}
@@ -673,7 +676,7 @@ export function AskTeacherPanel({
                     {scriptView === "urdu" && (
                       <p
                         dir="rtl"
-                        className={`urdu-text text-right ${
+                        className={`urdu-text text-right text-white ${
                           isDyslexia
                             ? "text-lg leading-loose tracking-wide"
                             : "text-base sm:text-lg"
@@ -683,7 +686,7 @@ export function AskTeacherPanel({
                       </p>
                     )}
                     {scriptView === "roman" && (
-                      <p className="text-sm sm:text-base">
+                      <p className="text-sm text-white sm:text-base">
                         {msg.textRomanUrdu}
                       </p>
                     )}
@@ -694,23 +697,16 @@ export function AskTeacherPanel({
                         <p
                           className={
                             scriptView === "english"
-                              ? "text-sm sm:text-base"
-                              : "border-t pt-2 text-xs sm:text-sm"
+                              ? "text-sm text-white sm:text-base"
+                              : "border-t border-[#363636] pt-2 text-xs text-[#A1A1AA] sm:text-sm"
                           }
-                          style={{
-                            borderColor: "var(--app-border)",
-                            color:
-                              scriptView === "english"
-                                ? "var(--app-text)"
-                                : "var(--app-muted)",
-                          }}
                         >
                           {msg.textEnglish}
                         </p>
                       )}
                   </div>
                 ) : (
-                  <p className="text-sm sm:text-base">
+                  <p className="text-sm text-white sm:text-base">
                     {msg.transcript || msg.text}
                   </p>
                 )}
@@ -722,15 +718,14 @@ export function AskTeacherPanel({
 
       {isLoading && (
         <div
-          className="mb-4 flex items-center gap-2.5 rounded-xl border p-3.5"
+          className="mb-4 flex items-center gap-2.5 rounded-[25px] border-2 border-[#363636] p-3.5 text-white"
           style={{
-            backgroundColor: "var(--app-card-elevated)",
-            borderColor: "var(--app-border)",
+            backgroundColor: "#1A1A1A",
           }}
         >
           <Loader2
-            className="h-4 w-4 animate-spin"
-            style={{ color: "var(--app-accent)" }}
+            className="h-4 w-4 animate-spin text-[#FFAE00]"
+            strokeWidth={2}
           />
           <span className="text-sm">
             Aapka Teacher is preparing a clear explanation...
@@ -746,6 +741,22 @@ export function AskTeacherPanel({
           mode={mode}
         />
 
+        {recorder.isRecording && recorder.interimTranscript && (
+          <div
+            className="rounded-[20px] border-2 px-4 py-2.5 text-sm"
+            style={{
+              backgroundColor: "var(--app-card-elevated)",
+              borderColor: "#FFAE00",
+              color: "var(--app-text)",
+            }}
+          >
+            <span className="mr-2 text-xs font-semibold text-[#FFAE00]">
+              Hearing:
+            </span>
+            <span>{recorder.interimTranscript}</span>
+          </div>
+        )}
+
         <form onSubmit={handleFormSubmit} className="flex flex-col gap-2 sm:flex-row">
           <div className="flex flex-1 gap-2">
             <input
@@ -755,10 +766,16 @@ export function AskTeacherPanel({
                 setQuestionInput(e.target.value);
                 focusGuard.reportActivity();
               }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  handleFormSubmit(e);
+                }
+              }}
               disabled={isLoading || recorder.isRecording}
               placeholder="Ask any doubt about this topic in Urdu or English..."
-              className={`flex-1 rounded-xl border px-3.5 py-2.5 text-sm outline-none ${
-                isLowVision ? "border-2 text-lg min-h-[54px]" : ""
+              className={`flex-1 rounded-[25px] border-2 px-4 py-3 text-sm outline-none transition focus:border-[#FFAE00] ${
+                isLowVision ? "text-lg min-h-[54px]" : ""
               }`}
               style={{
                 backgroundColor: "var(--app-card-elevated)",
@@ -770,15 +787,11 @@ export function AskTeacherPanel({
               type="submit"
               disabled={isLoading || recorder.isRecording || !questionInput.trim()}
               aria-label="Send Question"
-              className={`inline-flex items-center justify-center rounded-xl px-4 py-2.5 font-bold transition disabled:opacity-50 ${
+              className={`inline-flex items-center justify-center rounded-[25px] bg-[#FFAE00] px-4 py-2.5 font-bold text-[#101010] transition hover:bg-[#FF8000] disabled:opacity-50 ${
                 isLowVision ? "min-h-[54px]" : ""
               }`}
-              style={{
-                backgroundColor: "var(--app-accent)",
-                color: "#09090B",
-              }}
             >
-              <Send className="h-4 w-4" />
+              <Send className="h-4 w-4" strokeWidth={2} />
             </button>
           </div>
 
@@ -786,24 +799,22 @@ export function AskTeacherPanel({
             type="button"
             disabled={isLoading}
             onClick={handleManualMicToggle}
-            className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition disabled:opacity-50 sm:text-sm ${
+            className={`inline-flex items-center justify-center gap-2 rounded-[25px] px-4 py-2.5 text-xs font-bold transition disabled:opacity-50 sm:text-sm ${
               isLowVision || isVoice ? "min-h-[54px] text-base" : ""
             }`}
             style={{
-              backgroundColor: recorder.isRecording
-                ? "#EF4444"
-                : "var(--app-accent-secondary)",
-              color: recorder.isRecording ? "#FFFFFF" : "#09090B",
+              backgroundColor: recorder.isRecording ? "#EF4444" : "#FF8000",
+              color: recorder.isRecording ? "#FFFFFF" : "#101010",
             }}
           >
             {recorder.isRecording ? (
               <>
-                <Square className="h-4 w-4 fill-current" />
+                <Square className="h-4 w-4 fill-current" strokeWidth={2} />
                 <span>Send Now</span>
               </>
             ) : (
               <>
-                <Mic className="h-4 w-4" />
+                <Mic className="h-4 w-4" strokeWidth={2} />
                 <span>Ask by Voice</span>
               </>
             )}
@@ -813,7 +824,7 @@ export function AskTeacherPanel({
         {error && (
           <div
             role="alert"
-            className="rounded-xl border border-red-500/60 bg-red-500/10 px-4 py-2.5 text-sm text-red-400"
+            className="rounded-[25px] border-2 border-red-500 bg-red-500/10 px-4 py-2.5 text-sm text-red-400"
           >
             {error}
           </div>

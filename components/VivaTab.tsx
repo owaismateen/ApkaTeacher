@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Database,
   Gauge,
+  Languages,
   Loader2,
   Mic,
   PhoneCall,
@@ -28,6 +29,7 @@ import {
 } from "@/components/FocusGuardBanner";
 import { useStudyFocusGuard } from "@/hooks/useStudyFocusGuard";
 import { useVoiceRecorderVad } from "@/hooks/useVoiceRecorderVad";
+import { audioController } from "@/lib/audioController";
 import type {
   MasteryRecord,
   ScanLessonResult,
@@ -284,6 +286,9 @@ export function VivaTab({
   );
 
   const recorder = useVoiceRecorderVad({
+    onTranscriptReady: async (transcript) => {
+      await sendVivaTurn({ userText: transcript });
+    },
     onAudioReady: async (audioBase64, audioMimeType) => {
       await sendVivaTurn({ audioBase64, audioMimeType });
     },
@@ -341,6 +346,7 @@ export function VivaTab({
     setIsLiveTalk((prev) => (prev ? false : prev));
     clearLiveTimer();
     recorderStop(true);
+    audioController.stop();
     stopSpeaking();
   }, [clearLiveTimer, recorderStop, stopSpeaking]);
 
@@ -350,6 +356,7 @@ export function VivaTab({
       mountedRef.current = false;
       liveTalkRef.current = false;
       clearLiveTimer();
+      audioController.stop();
       stopSpeaking();
     };
   }, [clearLiveTimer, stopSpeaking]);
@@ -358,6 +365,7 @@ export function VivaTab({
     (overrideLesson?: ScanLessonResult | null) => {
       clearLiveTimer();
       recorderStop(true);
+      audioController.stop();
       setHistory([]);
       setLatestMastery(null);
       setQuestionNumber(1);
@@ -413,6 +421,7 @@ export function VivaTab({
 
   const handleInterruptTeacher = () => {
     clearLiveTimer();
+    audioController.stop();
     stopSpeaking();
     if (liveTalkRef.current && !isLoading && !isRoundComplete) {
       liveRestartTimerRef.current = setTimeout(() => {
@@ -433,6 +442,7 @@ export function VivaTab({
       recorder.stopRecording(false);
     } else {
       clearLiveTimer();
+      audioController.stop();
       stopSpeaking();
       void recorder.startRecording(liveTalkRef.current);
       announce("Recording your spoken Urdu answer. Tap Stop when finished.");
@@ -440,7 +450,7 @@ export function VivaTab({
   };
 
   useEffect(() => {
-    if (!isVoice) {
+    if (!isVoice && !isSpeaking) {
       return;
     }
 
@@ -450,6 +460,7 @@ export function VivaTab({
         target &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
           target.isContentEditable)
       ) {
         return;
@@ -457,25 +468,40 @@ export function VivaTab({
 
       if (e.code === "Space") {
         e.preventDefault();
+        e.stopPropagation();
+        if (target && target.tagName === "BUTTON") {
+          target.blur();
+        }
+        if (isSpeaking && !isRecorderRecording) {
+          clearLiveTimer();
+          audioController.stop();
+          stopSpeaking();
+          return;
+        }
+        if (!isVoice) {
+          return;
+        }
         if (history.length === 0 && !isLoading) {
           startNewRound();
         } else if (isRecorderRecording) {
           recorderStop(false);
         } else if (!isLoading) {
           clearLiveTimer();
+          audioController.stop();
           stopSpeaking();
           void recorderStart(liveTalkRef.current);
         }
       }
     };
 
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [
     clearLiveTimer,
     history.length,
     isLoading,
     isRecorderRecording,
+    isSpeaking,
     isVoice,
     recorderStart,
     recorderStop,
@@ -501,12 +527,10 @@ export function VivaTab({
         ? "Teacher is speaking..."
         : "Hands-free ready";
 
-  const cardClass = `rounded-2xl p-4 sm:p-5 ${
-    isLowVision ? "border-4 border-[#FACC15]" : "border"
-  }`;
+  const cardClass = "rounded-[25px] border-2 p-4 sm:p-5";
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5" style={{ color: "var(--app-text)" }}>
       <section
         className={cardClass}
         style={{
@@ -515,35 +539,33 @@ export function VivaTab({
         }}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span
-                className="rounded-full px-3 py-0.5 text-xs font-bold uppercase"
-                style={{
-                  backgroundColor: "var(--app-accent)",
-                  color: "#09090B",
-                }}
-              >
+              <span className="whitespace-nowrap rounded-[25px] bg-[#FFAE00] px-3 py-0.5 text-xs font-bold uppercase text-[#101010]">
                 {subject}
               </span>
               {questionNumber > 0 && (
                 <span
-                  className="rounded-full border px-2.5 py-0.5 text-xs font-semibold"
+                  className="whitespace-nowrap rounded-[25px] border-2 px-2.5 py-0.5 text-xs font-semibold"
                   style={{
+                    backgroundColor: "var(--app-card-elevated)",
                     borderColor: "var(--app-border)",
-                    color: "var(--app-muted)",
+                    color: "var(--app-text)",
                   }}
                 >
                   Question {Math.min(4, questionNumber)} / 4
                 </span>
               )}
             </div>
-            <h2 className="mt-1.5 text-lg font-bold sm:text-xl">
-              Urdu Oral Viva: {topicTitle}
+            <h2
+              className="mt-1.5 truncate font-heading text-lg font-bold sm:text-xl"
+              style={{ color: "var(--app-text)" }}
+            >
+              {topicTitle}
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
             <FocusGuardToggle
               enabled={focusGuard.guardEnabled}
               onToggle={focusGuard.toggleGuard}
@@ -551,37 +573,50 @@ export function VivaTab({
 
             <button
               type="button"
-              disabled={isLoading && !isLiveTalk}
-              onClick={() => void toggleLiveMode()}
-              className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition disabled:opacity-60"
+              onClick={() =>
+                recorder.setSpeechLang((prev) =>
+                  prev === "ur-PK" ? "en-US" : "ur-PK"
+                )
+              }
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[25px] border-2 px-4 text-sm font-medium transition hover:border-[#FFAE00]"
               style={{
-                backgroundColor: isLiveTalk ? "#EF4444" : "var(--app-accent)",
-                color: isLiveTalk ? "#FFFFFF" : "#09090B",
+                backgroundColor: "var(--app-card-elevated)",
+                borderColor: "var(--app-border)",
+                color: "var(--app-text)",
               }}
             >
-              {isLiveTalk ? (
-                <>
-                  <PhoneOff className="h-3.5 w-3.5" />
-                  <span>Stop Live Mode</span>
-                </>
-              ) : (
-                <>
-                  <PhoneCall className="h-3.5 w-3.5" />
-                  <span>Live Talk Mode (Hands-Free)</span>
-                </>
-              )}
+              <Languages className="h-4 w-4 text-[#FFAE00]" strokeWidth={2} />
+              <span>
+                {recorder.speechLang === "ur-PK" ? "Mic: Urdu" : "Mic: English"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowRoman((prev) => !prev)}
+              className="inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-[25px] border-2 px-4 text-sm font-medium transition"
+              style={{
+                backgroundColor: showRoman
+                  ? "#FFAE00"
+                  : "var(--app-card-elevated)",
+                borderColor: showRoman ? "#FFAE00" : "var(--app-border)",
+                color: showRoman ? "#101010" : "var(--app-text)",
+              }}
+            >
+              {showRoman ? "English: On" : "English"}
             </button>
 
             <div
-              className="inline-flex items-center gap-1 rounded-xl border p-1"
+              className="inline-flex h-10 shrink-0 items-center gap-1 rounded-[25px] border-2 px-2"
               style={{
                 backgroundColor: "var(--app-card-elevated)",
                 borderColor: "var(--app-border)",
               }}
             >
               <Gauge
-                className="ml-1.5 h-3.5 w-3.5"
+                className="ml-1 h-3.5 w-3.5 shrink-0"
                 style={{ color: "var(--app-muted)" }}
+                strokeWidth={2}
               />
               {SPEED_OPTIONS.map((spd) => {
                 const active = ttsSpeed === spd;
@@ -591,12 +626,10 @@ export function VivaTab({
                     type="button"
                     onClick={() => setTtsSpeed(spd)}
                     aria-pressed={active}
-                    className="rounded-lg px-2 py-1 text-xs font-bold transition"
+                    className="whitespace-nowrap rounded-[18px] px-2.5 py-1 text-xs font-bold transition"
                     style={{
-                      backgroundColor: active
-                        ? "var(--app-accent)"
-                        : "transparent",
-                      color: active ? "#09090B" : "var(--app-text)",
+                      backgroundColor: active ? "#FFAE00" : "transparent",
+                      color: active ? "#101010" : "var(--app-text)",
                     }}
                   >
                     {spd}x
@@ -604,47 +637,20 @@ export function VivaTab({
                 );
               })}
             </div>
-
-            <button
-              type="button"
-              onClick={() => setShowRoman((prev) => !prev)}
-              className="rounded-xl border px-3 py-2 text-xs font-semibold"
-              style={{
-                backgroundColor: "var(--app-card-elevated)",
-                borderColor: "var(--app-border)",
-                color: "var(--app-text)",
-              }}
-            >
-              {showRoman ? "Hide English" : "Show English"}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => startNewRound()}
-              disabled={isLoading}
-              className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition disabled:opacity-60 sm:text-sm"
-              style={{
-                backgroundColor: "var(--app-accent-secondary)",
-                color: "#09090B",
-              }}
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>{history.length === 0 ? "Start Viva" : "Restart Round"}</span>
-            </button>
           </div>
         </div>
 
         {isLiveTalk && (
           <div
-            className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5"
-            style={{
-              backgroundColor: "var(--app-card-elevated)",
-              borderColor: "var(--app-accent)",
-            }}
+            className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[25px] border-2 border-[#FFAE00] px-3.5 py-2.5"
+            style={{ backgroundColor: "var(--app-card-elevated)" }}
           >
             <div className="flex items-center gap-2">
-              <span className="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" />
-              <span className="text-xs font-bold sm:text-sm">
+              <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#FFAE00]" />
+              <span
+                className="text-xs font-bold sm:text-sm"
+                style={{ color: "var(--app-text)" }}
+              >
                 Live Call Active — {liveStatusText}
               </span>
             </div>
@@ -654,13 +660,9 @@ export function VivaTab({
                 <button
                   type="button"
                   onClick={() => recorder.stopRecording(false)}
-                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold"
-                  style={{
-                    backgroundColor: "var(--app-accent)",
-                    color: "#09090B",
-                  }}
+                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-[25px] bg-[#FFAE00] px-2.5 py-1 font-heading text-xs font-bold text-[#101010]"
                 >
-                  <Send className="h-3 w-3" />
+                  <Send className="h-3 w-3" strokeWidth={2} />
                   <span>Send Now</span>
                 </button>
               )}
@@ -668,22 +670,34 @@ export function VivaTab({
                 <button
                   type="button"
                   onClick={handleInterruptTeacher}
-                  className="inline-flex items-center gap-1 rounded-lg border border-amber-500/60 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-300"
+                  className="relative z-20 inline-flex items-center gap-1 whitespace-nowrap rounded-[25px] border-2 border-[#FF8000] bg-[#FF8000]/15 px-2.5 py-1 font-heading text-xs font-bold"
+                  style={{ color: "var(--app-text)" }}
                 >
-                  <VolumeX className="h-3 w-3" />
-                  <span>Interrupt / Stop Teacher</span>
+                  <VolumeX className="h-3 w-3" strokeWidth={2} />
+                  <span>Interrupt Teacher</span>
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => void toggleLiveMode()}
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-[25px] border-2 border-red-500 bg-red-600 px-2.5 py-1 font-heading text-xs font-bold text-white"
+              >
+                <PhoneOff className="h-3 w-3" strokeWidth={2} />
+                <span>Stop Live Mode</span>
+              </button>
             </div>
           </div>
         )}
 
         {history.length === 0 && (
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div
+            className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-2"
+            style={{ borderColor: "var(--app-border)" }}
+          >
             <div>
               <label
                 htmlFor="viva-subject"
-                className="mb-1 block text-xs font-semibold uppercase tracking-wider"
+                className="mb-1.5 block text-xs font-medium"
                 style={{ color: "var(--app-muted)" }}
               >
                 Subject
@@ -693,7 +707,7 @@ export function VivaTab({
                 type="text"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
-                className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none"
+                className="w-full rounded-[25px] border-2 px-4 py-2.5 text-sm outline-none transition-colors focus:border-[#FFAE00]"
                 style={{
                   backgroundColor: "var(--app-card-elevated)",
                   borderColor: "var(--app-border)",
@@ -704,7 +718,7 @@ export function VivaTab({
             <div>
               <label
                 htmlFor="viva-topic"
-                className="mb-1 block text-xs font-semibold uppercase tracking-wider"
+                className="mb-1.5 block text-xs font-medium"
                 style={{ color: "var(--app-muted)" }}
               >
                 Topic Title
@@ -714,7 +728,7 @@ export function VivaTab({
                 type="text"
                 value={topicTitle}
                 onChange={(e) => setTopicTitle(e.target.value)}
-                className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none"
+                className="w-full rounded-[25px] border-2 px-4 py-2.5 text-sm outline-none transition-colors focus:border-[#FFAE00]"
                 style={{
                   backgroundColor: "var(--app-card-elevated)",
                   borderColor: "var(--app-border)",
@@ -734,29 +748,41 @@ export function VivaTab({
       {latestMastery && (
         <section
           aria-live="polite"
-          className="rounded-2xl border-2 border-emerald-500 bg-emerald-500/10 p-4"
+          className="rounded-[25px] border-2 p-4"
+          style={{
+            backgroundColor: "var(--app-card)",
+            borderColor: "var(--app-border)",
+          }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Database className="h-5 w-5 text-emerald-400" />
-              <span className="text-sm font-bold text-emerald-300">
+              <Database className="h-5 w-5 text-[#FFAE00]" strokeWidth={2} />
+              <span
+                className="text-sm font-bold"
+                style={{ color: "var(--app-text)" }}
+              >
                 Autonomous Agent Action: update_mastery_tracker
               </span>
             </div>
-            <span className="rounded-full bg-emerald-500 px-3 py-0.5 text-xs font-bold text-zinc-950">
+            <span className="rounded-[25px] bg-[#FFAE00] px-3 py-0.5 text-xs font-bold text-[#101010]">
               Mastery Score: {latestMastery.mastery_score}%
             </span>
           </div>
 
           {latestMastery.weak_concepts.length > 0 && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-semibold text-amber-300">
+              <span className="text-xs font-semibold text-[#FFAE00]">
                 Weak Concepts Logged:
               </span>
               {latestMastery.weak_concepts.map((concept) => (
                 <span
                   key={concept}
-                  className="rounded-md border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-200"
+                  className="rounded-[25px] border-2 px-2.5 py-0.5 text-xs font-medium"
+                  style={{
+                    backgroundColor: "var(--app-card-elevated)",
+                    borderColor: "var(--app-border)",
+                    color: "var(--app-text)",
+                  }}
                 >
                   {concept}
                 </span>
@@ -765,7 +791,10 @@ export function VivaTab({
           )}
 
           {latestMastery.revision_notes && (
-            <p className="mt-2 text-xs text-emerald-100/90 sm:text-sm">
+            <p
+              className="mt-2 text-xs sm:text-sm"
+              style={{ color: "var(--app-text)" }}
+            >
               Revision Note: {latestMastery.revision_notes}
             </p>
           )}
@@ -780,43 +809,47 @@ export function VivaTab({
         }}
       >
         {history.length === 0 ? (
-          <div className="py-6 text-center">
-            <Sparkles
-              className="mx-auto h-9 w-9"
-              style={{ color: "var(--app-accent)" }}
-            />
-            <h3 className="mt-3 text-base font-bold sm:text-lg">
+          <div className="px-4 py-10 text-center">
+            <div
+              className="mx-auto flex h-12 w-12 items-center justify-center rounded-[14px] border-2 text-[#FFAE00]"
+              style={{
+                backgroundColor: "var(--app-card-elevated)",
+                borderColor: "var(--app-border)",
+              }}
+            >
+              <Sparkles className="h-6 w-6" strokeWidth={2} />
+            </div>
+            <h3
+              className="mt-4 font-heading text-lg font-bold sm:text-xl"
+              style={{ color: "var(--app-text)" }}
+            >
               Assalam-o-Alaikum {student?.name}! Ready for your Spoken Urdu Viva?
             </h3>
             <p
-              className="mx-auto mt-1 max-w-md text-sm"
+              className="mx-auto mt-2 max-w-md text-sm leading-relaxed"
               style={{ color: "var(--app-muted)" }}
             >
               Aapka Teacher will ask conceptual questions in friendly Urdu,
               listen to your voice answer, and update your Mastery Tracker
               automatically.
             </p>
-            <div className="mt-5 flex flex-col justify-center gap-3 sm:flex-row">
+            <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <button
                 type="button"
                 onClick={() => startNewRound()}
                 disabled={isLoading}
-                className={`inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3.5 font-bold transition disabled:opacity-60 ${
+                className={`inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-[25px] bg-[#FFAE00] px-5 py-3 font-heading text-sm font-bold text-[#101010] transition hover:bg-[#FF8000] disabled:opacity-60 sm:w-auto sm:px-6 sm:text-base ${
                   isLowVision || isVoice ? "min-h-[60px] text-lg" : ""
                 }`}
-                style={{
-                  backgroundColor: "var(--app-accent)",
-                  color: "#09090B",
-                }}
               >
                 {isLoading ? (
                   <>
-                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <Loader2 className="h-5 w-5 animate-spin shrink-0" strokeWidth={2} />
                     <span>Starting Viva...</span>
                   </>
                 ) : (
                   <>
-                    <Volume2 className="h-5 w-5" />
+                    <Volume2 className="h-5 w-5 shrink-0" strokeWidth={2} />
                     <span>Start Spoken Urdu Viva</span>
                   </>
                 )}
@@ -826,16 +859,16 @@ export function VivaTab({
                 type="button"
                 onClick={() => void toggleLiveMode()}
                 disabled={isLoading}
-                className={`inline-flex items-center justify-center gap-2 rounded-xl border px-6 py-3.5 font-bold transition disabled:opacity-60 ${
+                className={`inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-[25px] border-2 px-5 py-3 font-heading text-sm font-bold transition hover:border-[#FFAE00] disabled:opacity-60 sm:w-auto sm:px-6 sm:text-base ${
                   isLowVision || isVoice ? "min-h-[60px] text-lg" : ""
                 }`}
                 style={{
                   backgroundColor: "var(--app-card-elevated)",
-                  borderColor: "var(--app-accent-secondary)",
-                  color: "var(--app-accent-secondary)",
+                  borderColor: "var(--app-border)",
+                  color: "var(--app-text)",
                 }}
               >
-                <PhoneCall className="h-5 w-5" />
+                <PhoneCall className="h-5 w-5 shrink-0 text-[#FFAE00]" strokeWidth={2} />
                 <span>Start Live Talk (Hands-Free)</span>
               </button>
             </div>
@@ -847,25 +880,21 @@ export function VivaTab({
               return (
                 <div
                   key={`${item.timestamp}-${idx}`}
-                  className={`rounded-2xl border p-4 ${
+                  className={`rounded-[25px] border-2 p-4 ${
                     isModel ? "" : "ml-auto max-w-[90%]"
                   }`}
                   style={{
                     backgroundColor: isModel
                       ? "var(--app-card-elevated)"
                       : "var(--app-bg)",
-                    borderColor: isModel
-                      ? "var(--app-accent)"
-                      : "var(--app-border)",
+                    borderColor: "var(--app-border)",
                   }}
                 >
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <span
-                      className="text-xs font-bold uppercase tracking-wider"
+                      className="font-heading text-xs font-bold uppercase tracking-wider"
                       style={{
-                        color: isModel
-                          ? "var(--app-accent)"
-                          : "var(--app-accent-secondary)",
+                        color: isModel ? "#FFAE00" : "#FF8000",
                       }}
                     >
                       {isModel ? "Aapka Teacher" : "You (Student)"}
@@ -873,8 +902,14 @@ export function VivaTab({
 
                     <div className="flex items-center gap-2">
                       {item.toolExecuted && item.updatedMastery && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-bold text-emerald-400">
-                          <CheckCircle2 className="h-3 w-3" />
+                        <span
+                          className="inline-flex items-center gap-1 rounded-[25px] border-2 px-2.5 py-0.5 text-[11px] font-bold text-[#FFAE00]"
+                          style={{
+                            backgroundColor: "var(--app-card-elevated)",
+                            borderColor: "var(--app-border)",
+                          }}
+                        >
+                          <CheckCircle2 className="h-3 w-3" strokeWidth={2} />
                           Mastery Saved ({item.updatedMastery.mastery_score}%)
                         </span>
                       )}
@@ -882,18 +917,20 @@ export function VivaTab({
                       {isModel && item.textUrdu && (
                         <button
                           type="button"
-                          onClick={() =>
-                            isSpeaking
-                              ? stopSpeaking()
-                              : void speakText(item.textUrdu || "", "ur", {
-                                  emotion: item.emotion || "encouraging",
-                                })
-                          }
+                          onClick={() => {
+                            if (isSpeaking) {
+                              audioController.stop();
+                              stopSpeaking();
+                            } else {
+                              void speakText(item.textUrdu || "", "ur", {
+                                emotion: item.emotion || "encouraging",
+                              });
+                            }
+                          }}
                           aria-label="Play Urdu Reply"
-                          className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold"
-                          style={{ borderColor: "var(--app-border)" }}
+                          className="relative z-20 inline-flex items-center gap-1.5 whitespace-nowrap rounded-[25px] bg-[#FFAE00] px-3 py-1 font-heading text-xs font-bold text-[#101010] transition hover:bg-[#FF8000]"
                         >
-                          <Play className="h-3 w-3 fill-current" />
+                          <Play className="h-3 w-3 fill-current" strokeWidth={2} />
                           <span>{isSpeaking ? "Pause" : "Listen"}</span>
                           <TtsSpeakingWave
                             isSpeaking={isSpeaking}
@@ -914,6 +951,7 @@ export function VivaTab({
                             ? "text-lg leading-loose tracking-wide"
                             : "text-base sm:text-lg"
                         }`}
+                        style={{ color: "var(--app-text)" }}
                       >
                         {item.textUrdu}
                       </p>
@@ -930,7 +968,12 @@ export function VivaTab({
                       )}
                     </div>
                   ) : (
-                    <p className="text-sm sm:text-base">{item.transcript || item.text}</p>
+                    <p
+                      className="text-sm sm:text-base"
+                      style={{ color: "var(--app-text)" }}
+                    >
+                      {item.transcript || item.text}
+                    </p>
                   )}
                 </div>
               );
@@ -938,17 +981,14 @@ export function VivaTab({
 
             {isLoading && (
               <div
-                className="flex items-center gap-2.5 rounded-xl border p-3.5"
+                className="flex items-center gap-2.5 rounded-[25px] border-2 p-3.5"
                 style={{
                   backgroundColor: "var(--app-card-elevated)",
                   borderColor: "var(--app-border)",
                 }}
               >
-                <Loader2
-                  className="h-4 w-4 animate-spin"
-                  style={{ color: "var(--app-accent)" }}
-                />
-                <span className="text-sm">
+                <Loader2 className="h-4 w-4 animate-spin text-[#FFAE00]" strokeWidth={2} />
+                <span className="text-sm" style={{ color: "var(--app-text)" }}>
                   Listening, evaluating concept, and updating mastery...
                 </span>
               </div>
@@ -966,17 +1006,20 @@ export function VivaTab({
           }}
         >
           {isRoundComplete && (
-            <div className="mb-3 rounded-xl border border-emerald-500/50 bg-emerald-500/10 px-4 py-2.5 text-sm font-semibold text-emerald-300">
+            <div
+              className="mb-3 rounded-[25px] border-2 border-[#FFAE00] px-4 py-2.5 text-sm font-semibold"
+              style={{
+                backgroundColor: "var(--app-card-elevated)",
+                color: "var(--app-text)",
+              }}
+            >
               Viva round complete! You can continue practicing or check your
               Mastery Dashboard.
             </div>
           )}
 
           {isVoice && (
-            <p
-              className="mb-3 text-center text-xs font-bold uppercase tracking-wider"
-              style={{ color: "var(--app-accent)" }}
-            >
+            <p className="mb-3 text-center font-heading text-xs font-bold uppercase tracking-wider text-[#FFAE00]">
               Voice Shortcut: Press Spacebar to Start or Stop Recording
             </p>
           )}
@@ -989,28 +1032,42 @@ export function VivaTab({
               mode={mode}
             />
 
+            {recorder.isRecording && recorder.interimTranscript && (
+              <div
+                className="w-full rounded-[20px] border-2 px-4 py-2.5 text-sm"
+                style={{
+                  backgroundColor: "var(--app-card-elevated)",
+                  borderColor: "#FFAE00",
+                  color: "var(--app-text)",
+                }}
+              >
+                <span className="mr-2 text-xs font-semibold text-[#FFAE00]">
+                  Hearing:
+                </span>
+                <span>{recorder.interimTranscript}</span>
+              </div>
+            )}
+
             <button
               type="button"
               disabled={isLoading}
               onClick={handleManualMicToggle}
-              className={`flex w-full items-center justify-center gap-3 rounded-2xl px-6 py-4 font-bold transition disabled:opacity-60 ${
+              className={`flex w-full items-center justify-center gap-3 rounded-[25px] px-6 py-4 font-heading font-bold transition disabled:opacity-60 ${
                 isLowVision || isVoice ? "min-h-[68px] text-xl" : "text-base"
               }`}
               style={{
-                backgroundColor: recorder.isRecording
-                  ? "#EF4444"
-                  : "var(--app-accent)",
-                color: recorder.isRecording ? "#FFFFFF" : "#09090B",
+                backgroundColor: recorder.isRecording ? "#EF4444" : "#FFAE00",
+                color: recorder.isRecording ? "#FFFFFF" : "#101010",
               }}
             >
               {recorder.isRecording ? (
                 <>
-                  <Square className="h-5 w-5 fill-current" />
+                  <Square className="h-5 w-5 fill-current" strokeWidth={2} />
                   <span>Send Now &amp; Submit Answer</span>
                 </>
               ) : (
                 <>
-                  <Mic className="h-5 w-5" />
+                  <Mic className="h-5 w-5" strokeWidth={2} />
                   <span>Tap to Speak Answer (Urdu / English)</span>
                 </>
               )}
@@ -1026,8 +1083,8 @@ export function VivaTab({
                 }}
                 disabled={isLoading || recorder.isRecording}
                 placeholder="Or type your Urdu / English answer..."
-                className={`flex-1 rounded-xl border px-4 py-3 text-sm outline-none ${
-                  isLowVision ? "border-2 text-lg min-h-[54px]" : ""
+                className={`flex-1 rounded-[25px] border-2 px-4 py-3 text-sm outline-none focus:border-[#FFAE00] ${
+                  isLowVision ? "text-lg min-h-[54px]" : ""
                 }`}
                 style={{
                   backgroundColor: "var(--app-card-elevated)",
@@ -1039,23 +1096,52 @@ export function VivaTab({
                 type="submit"
                 disabled={isLoading || recorder.isRecording || !textAnswer.trim()}
                 aria-label="Send Answer"
-                className={`inline-flex items-center justify-center rounded-xl px-4 py-3 font-bold transition disabled:opacity-50 ${
+                className={`inline-flex items-center justify-center rounded-[25px] bg-[#FF8000] px-4 py-3 font-heading font-bold text-[#101010] transition disabled:opacity-50 ${
                   isLowVision ? "min-h-[54px]" : ""
                 }`}
-                style={{
-                  backgroundColor: "var(--app-accent-secondary)",
-                  color: "#09090B",
-                }}
               >
-                <Send className="h-4 w-4" />
+                <Send className="h-4 w-4" strokeWidth={2} />
               </button>
             </form>
+
+            <div className="flex w-full items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => startNewRound()}
+                disabled={isLoading}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] border px-3 py-1.5 text-xs font-semibold transition-colors hover:border-[#FFAE00] disabled:opacity-50"
+                style={{
+                  backgroundColor: "var(--app-card-elevated)",
+                  borderColor: "var(--app-border)",
+                  color: "var(--app-muted)",
+                }}
+              >
+                <RotateCcw className="h-3.5 w-3.5" strokeWidth={2} />
+                <span>Restart Round</span>
+              </button>
+
+              {!isLiveTalk && (
+                <button
+                  type="button"
+                  onClick={() => void toggleLiveMode()}
+                  disabled={isLoading}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] border px-3 py-1.5 text-xs font-semibold text-[#FFAE00] transition-colors hover:border-[#FFAE00] disabled:opacity-50"
+                  style={{
+                    backgroundColor: "var(--app-card-elevated)",
+                    borderColor: "var(--app-border)",
+                  }}
+                >
+                  <PhoneCall className="h-3.5 w-3.5" strokeWidth={2} />
+                  <span>Switch to Live Talk</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {error && (
             <div
               role="alert"
-              className="mt-3 rounded-xl border border-red-500/60 bg-red-500/10 px-4 py-2.5 text-sm text-red-400"
+              className="mt-3 rounded-[25px] border-2 border-red-500 bg-red-500/10 px-4 py-2.5 text-sm text-red-400"
             >
               {error}
             </div>

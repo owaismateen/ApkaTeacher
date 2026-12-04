@@ -129,37 +129,35 @@ export function MicAudioVisualizer({
   const isVoice = mode === "voice";
 
   const barColor = isLowVision
-    ? "#FACC15"
+    ? "#FFAE00"
     : isDyslexia
       ? isActiveSpeech
         ? "#047857"
         : "#B45309"
       : isActiveSpeech
-        ? "#10B981"
-        : "#F59E0B";
+        ? "#FFAE00"
+        : "#FF8000";
 
   const showSilenceHint = recordingSeconds >= 3 && !hasDetectedSpeech;
 
   return (
     <div
-      className={`w-full rounded-2xl p-4 ${
-        isLowVision ? "border-4 border-[#FACC15]" : "border"
+      className={`w-full rounded-[25px] border-2 border-[#363636] p-4 ${
+        isLowVision ? "border-4 border-[#FFAE00]" : ""
       }`}
       style={{
-        backgroundColor: isLowVision ? "#000000" : "var(--app-card-elevated)",
-        borderColor: isLowVision ? "#FACC15" : "var(--app-border)",
+        backgroundColor: "#1A1A1A",
       }}
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-red-400">
-          <Mic className="h-4 w-4 animate-pulse" />
+          <Mic className="h-4 w-4 animate-pulse" strokeWidth={2} />
           <span>Live Microphone</span>
         </span>
         <span
-          className="rounded-md px-2.5 py-0.5 font-mono text-xs font-bold"
+          className="rounded-[25px] border-2 border-[#363636] px-2.5 py-0.5 font-mono text-xs font-bold text-white"
           style={{
-            backgroundColor: "var(--app-card)",
-            color: isLowVision ? "#FACC15" : "var(--app-text)",
+            backgroundColor: "#161616",
           }}
         >
           {formatTimer(recordingSeconds)}
@@ -190,42 +188,30 @@ export function MicAudioVisualizer({
       <div className="mt-3 flex items-center justify-center text-center">
         {hasDetectedSpeech ? (
           <span
-            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold"
+            className="inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#FFAE00] px-3 py-1 text-xs font-bold"
             style={{
-              backgroundColor: isLowVision
-                ? "#FACC15"
-                : "rgba(16, 185, 129, 0.16)",
-              color: isLowVision
-                ? "#000000"
-                : isDyslexia
-                  ? "#047857"
-                  : "#34D399",
+              backgroundColor: "rgba(255, 174, 0, 0.15)",
+              color: "#FFAE00",
             }}
           >
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
             <span>Voice detected — loud and clear</span>
           </span>
         ) : showSilenceHint ? (
           <span
-            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#FF8000] px-3 py-1 text-xs font-semibold"
             style={{
-              backgroundColor: isLowVision
-                ? "#FACC15"
-                : "rgba(245, 158, 11, 0.16)",
-              color: isLowVision
-                ? "#000000"
-                : isDyslexia
-                  ? "#B45309"
-                  : "#FBBF24",
+              backgroundColor: "rgba(255, 128, 0, 0.15)",
+              color: "#FF8000",
             }}
           >
-            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
             <span>
               No voice detected yet — check your mic or speak a little louder
             </span>
           </span>
         ) : (
-          <span className="text-xs" style={{ color: "var(--app-muted)" }}>
+          <span className="text-xs text-[#A1A1AA]">
             Listening to your Urdu or English answer...
           </span>
         )}
@@ -249,17 +235,17 @@ export function TtsSpeakingWave({
   const isDyslexia = mode === "dyslexia";
 
   const standaloneColor = isLowVision
-    ? "#FACC15"
+    ? "#FFAE00"
     : isDyslexia
       ? "#047857"
-      : "#10B981";
+      : "#FFAE00";
 
   const delays = [0, 140, 280, 90, 210];
 
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex items-center gap-0.5 ${
+      className={`pointer-events-none inline-flex items-center gap-0.5 ${
         compact ? "h-4" : "h-5"
       }`}
     >

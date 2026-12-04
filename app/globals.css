@@ -1,69 +1,123 @@
 @import "tailwindcss";
 
 :root {
-  --app-bg: #09090b;
-  --app-card: #141418;
-  --app-card-elevated: #1c1c22;
-  --app-text: #f4f4f5;
+  --app-bg: #101010;
+  --app-card: #161616;
+  --app-card-elevated: #1a1a1a;
+  --app-text: #ffffff;
   --app-muted: #a1a1aa;
-  --app-border: #27272a;
-  --app-accent: #f59e0b;
-  --app-accent-secondary: #10b981;
+  --app-border: #363636;
+  --app-accent: #ffae00;
+  --app-accent-secondary: #ff8000;
+  --app-btn-text: #101010;
 }
 
 html[data-a11y-mode="standard"] {
-  --app-bg: #09090b;
-  --app-card: #141418;
-  --app-card-elevated: #1c1c22;
-  --app-text: #f4f4f5;
+  --app-bg: #101010;
+  --app-card: #161616;
+  --app-card-elevated: #1a1a1a;
+  --app-text: #ffffff;
   --app-muted: #a1a1aa;
-  --app-border: #27272a;
-  --app-accent: #f59e0b;
-  --app-accent-secondary: #10b981;
+  --app-border: #363636;
+  --app-accent: #ffae00;
+  --app-accent-secondary: #ff8000;
+  --app-btn-text: #101010;
 }
 
 html[data-a11y-mode="dyslexia"] {
   --app-bg: #fdf6e3;
-  --app-card: #f6ebd1;
-  --app-card-elevated: #fffaf0;
+  --app-card: #f5ecd7;
+  --app-card-elevated: #ffffff;
   --app-text: #1f2937;
   --app-muted: #4b5563;
-  --app-border: #d6c59c;
-  --app-accent: #b45309;
-  --app-accent-secondary: #047857;
+  --app-border: #d6c7a9;
+  --app-accent: #ffae00;
+  --app-accent-secondary: #d97706;
+  --app-btn-text: #101010;
 }
 
 html[data-a11y-mode="low-vision"] {
   --app-bg: #000000;
-  --app-card: #0a0a0a;
-  --app-card-elevated: #121212;
+  --app-card: #111111;
+  --app-card-elevated: #1a1a1a;
   --app-text: #ffffff;
-  --app-muted: #facc15;
-  --app-border: #facc15;
-  --app-accent: #facc15;
-  --app-accent-secondary: #fde047;
+  --app-muted: #e5e7eb;
+  --app-border: #ffae00;
+  --app-accent: #ffae00;
+  --app-accent-secondary: #ff8000;
+  --app-btn-text: #101010;
 }
 
 html[data-a11y-mode="voice"] {
-  --app-bg: #09090b;
-  --app-card: #141418;
-  --app-card-elevated: #1c1c22;
+  --app-bg: #101010;
+  --app-card: #161616;
+  --app-card-elevated: #1a1a1a;
   --app-text: #ffffff;
   --app-muted: #d4d4d8;
-  --app-border: #f59e0b;
-  --app-accent: #f59e0b;
-  --app-accent-secondary: #10b981;
+  --app-border: #363636;
+  --app-accent: #ffae00;
+  --app-accent-secondary: #ff8000;
+  --app-btn-text: #101010;
+}
+
+*,
+*::before,
+*::after {
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+
+a,
+button,
+[role="button"],
+input[type="submit"],
+input[type="button"],
+select,
+label[for] {
+  cursor: pointer;
+}
+
+button:disabled,
+[disabled],
+[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 body {
   background-color: var(--app-bg);
   color: var(--app-text);
-  font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
+  font-family: var(--font-inter), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+button,
+.font-heading {
+  font-family: var(--font-poppins), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
 .urdu-text {
-  font-family: "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", "Segoe UI", Tahoma, sans-serif;
+  font-family: "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", "Arabic Typesetting", "Amiri", -apple-system, "Segoe UI", Tahoma, sans-serif;
   line-height: 2.15;
 }
 
@@ -72,8 +126,25 @@ html[data-a11y-mode="dyslexia"] body {
   line-height: 1.85;
 }
 
+html[data-a11y-mode="dyslexia"] .workspace-shell .text-white {
+  color: #1f2937;
+}
+
+html[data-a11y-mode="dyslexia"] .workspace-shell input,
+html[data-a11y-mode="dyslexia"] .workspace-shell textarea,
+html[data-a11y-mode="dyslexia"] .workspace-shell select {
+  background-color: #ffffff !important;
+  color: #1f2937 !important;
+  border-color: #d6c7a9 !important;
+}
+
+html[data-a11y-mode="dyslexia"] .workspace-shell input::placeholder,
+html[data-a11y-mode="dyslexia"] .workspace-shell textarea::placeholder {
+  color: #6b7280 !important;
+}
+
 html[data-a11y-mode="low-vision"] body {
-  font-size: 1.25rem;
+  font-size: 1.15rem;
   line-height: 1.7;
 }
 

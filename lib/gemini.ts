@@ -4,10 +4,11 @@ import {
   type GenerateContentResponse,
 } from "@google/genai";
 
-export const GEMINI_MODEL = "gemini-3-flash-preview";
+export const GEMINI_MODEL = "gemini-2.5-flash";
 
 const STANDARD_FALLBACK_MODELS = [
-  GEMINI_MODEL,
+  "gemini-2.5-flash",
+  "gemini-3-flash-preview",
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite-preview",
   "gemini-flash-latest",
@@ -20,6 +21,7 @@ const STANDARD_FALLBACK_MODELS = [
 ];
 
 const FAST_FALLBACK_MODELS = [
+  "gemini-2.5-flash",
   "gemini-3-flash-preview",
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite-preview",

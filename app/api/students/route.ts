@@ -76,13 +76,13 @@ export async function POST(request: NextRequest) {
         ? body.examFocus.trim()
         : typeof body.board === "string" && body.board.trim()
           ? body.board.trim()
-          : "";
+          : "General";
     const resolvedGrade =
       typeof body.studyLevel === "string" && body.studyLevel.trim()
         ? body.studyLevel.trim()
-        : typeof body.grade === "string"
+        : typeof body.grade === "string" && body.grade.trim()
           ? body.grade.trim()
-          : "";
+          : "General";
 
     const supabase = getSupabaseClient();
 
@@ -97,12 +97,9 @@ export async function POST(request: NextRequest) {
       if (typeof body.name === "string" && body.name.trim()) {
         updates.name = body.name.trim();
       }
-      if (resolvedBoard) {
-        updates.board = resolvedBoard;
-      }
-      if (resolvedGrade) {
-        updates.grade = resolvedGrade;
-      }
+      updates.board = resolvedBoard || "General";
+      updates.grade = resolvedGrade || "General";
+
       if (isValidMode(body.accessibility_mode)) {
         updates.accessibility_mode = body.accessibility_mode;
       }
@@ -139,15 +136,15 @@ export async function POST(request: NextRequest) {
 
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const board = resolvedBoard || "General";
-    const grade = resolvedGrade;
+    const grade = resolvedGrade || "General";
     const mode: AccessibilityMode = isValidMode(body.accessibility_mode)
       ? body.accessibility_mode
       : "standard";
 
-    if (!name || !grade) {
+    if (!name) {
       return NextResponse.json(
         {
-          error: "name and studyLevel (grade) are required to create a learner profile.",
+          error: "Full name is required to create a learner profile.",
         },
         { status: 400 }
       );

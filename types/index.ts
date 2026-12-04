@@ -49,6 +49,7 @@ export interface BoardQuestion {
   marks: number;
   question: string;
   questionUrdu?: string;
+  options?: string[];
   answer: string;
   boardReference?: string;
   source?: QuestionSource;

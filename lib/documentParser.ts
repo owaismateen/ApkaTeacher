@@ -78,11 +78,11 @@ function extractXmlTextNodes(xmlString: string): string {
   return lines.join(" ");
 }
 
-async function extractLargePdfText(
+async function extractPdfText(
   file: File,
   onProgress?: (status: string) => void
 ): Promise<{ text: string; pageCount: number }> {
-  onProgress?.("Reading large PDF...");
+  onProgress?.("Reading PDF text...");
   const pdfjsLib = await import("pdfjs-dist");
   pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 
@@ -94,7 +94,7 @@ async function extractLargePdfText(
   const totalPages = pdf.numPages;
 
   for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
-    onProgress?.(`Reading large PDF (page ${pageNum} of ${totalPages})...`);
+    onProgress?.(`Reading PDF (page ${pageNum} of ${totalPages})...`);
     const page = await pdf.getPage(pageNum);
     const textContent = await page.getTextContent();
     const pageStrings: string[] = [];
@@ -112,14 +112,8 @@ async function extractLargePdfText(
   }
 
   const finalText = pageChunks.join("\n\n").trim();
-  if (!finalText) {
-    throw new Error(
-      "This large PDF appears to contain scanned images without selectable text. Please upload a smaller PDF under 3 MB or capture screenshots of the pages."
-    );
-  }
-
   return {
-    text: finalText.slice(0, 80000),
+    text: finalText.slice(0, 50000),
     pageCount: totalPages,
   };
 }
@@ -145,8 +139,22 @@ export async function parseStudyDocument(
   }
 
   if (file.type === "application/pdf" || lowerName.endsWith(".pdf")) {
+    try {
+      const { text, pageCount } = await extractPdfText(file, onProgress);
+      if (text.trim()) {
+        return {
+          kind: "extracted_text",
+          fileName: file.name,
+          fileSizeLabel,
+          documentType: "PDF",
+          extractedText: text,
+          pageCount,
+        };
+      }
+    } catch {}
+
     if (file.size <= DIRECT_PDF_INLINE_LIMIT) {
-      onProgress?.("Preparing PDF for Gemini Vision...");
+      onProgress?.("Preparing PDF for scan...");
       const dataUrl = await readFileAsDataUrl(file);
       return {
         kind: "pdf_inline",
@@ -158,15 +166,9 @@ export async function parseStudyDocument(
       };
     }
 
-    const { text, pageCount } = await extractLargePdfText(file, onProgress);
-    return {
-      kind: "extracted_text",
-      fileName: file.name,
-      fileSizeLabel,
-      documentType: "PDF",
-      extractedText: text,
-      pageCount,
-    };
+    throw new Error(
+      "This large PDF contains scanned images without selectable text. Please upload a smaller PDF under 3 MB or capture screenshots of the pages."
+    );
   }
 
   if (
