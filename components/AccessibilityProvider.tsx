@@ -9,6 +9,8 @@ import React, {
   useState,
 } from "react";
 import { audioController } from "@/lib/audioController";
+import { buildStudentProfileFromUser } from "@/lib/auth/student-id";
+import { getBrowserSupabase } from "@/lib/auth/supabase-browser";
 import type {
   AccessibilityMode,
   StudentProfile,
@@ -144,11 +146,30 @@ export function AccessibilityProvider({
       applyModeToDocument("standard");
     }
 
+    let mounted = true;
+
+    const hydrateStudentFromDb = (studentId: string) => {
+      fetch(`/api/students?studentId=${encodeURIComponent(studentId)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { student?: StudentProfile } | null) => {
+          if (mounted && data?.student) {
+            setStudentState(data.student);
+            localStorage.setItem(
+              STUDENT_PROFILE_STORAGE_KEY,
+              JSON.stringify(data.student)
+            );
+          }
+        })
+        .catch(() => {});
+    };
+
     const savedProfileRaw = localStorage.getItem(STUDENT_PROFILE_STORAGE_KEY);
+    let hasLocalProfile = false;
     if (savedProfileRaw) {
       try {
         const parsed = JSON.parse(savedProfileRaw) as StudentProfile;
         if (parsed && parsed.id) {
+          hasLocalProfile = true;
           setStudentState(parsed);
           if (!savedMode && parsed.accessibility_mode) {
             setModeState(parsed.accessibility_mode);
@@ -162,23 +183,49 @@ export function AccessibilityProvider({
 
     const savedId = localStorage.getItem(STUDENT_ID_STORAGE_KEY);
     if (savedId) {
-      fetch(`/api/students?studentId=${encodeURIComponent(savedId)}`)
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: { student?: StudentProfile } | null) => {
-          if (data?.student) {
-            setStudentState(data.student);
-            localStorage.setItem(
-              STUDENT_PROFILE_STORAGE_KEY,
-              JSON.stringify(data.student)
-            );
-          }
-        })
-        .catch(() => {});
+      hydrateStudentFromDb(savedId);
     }
 
-    setIsHydrated(true);
+    const supabase = getBrowserSupabase();
+    if (!supabase || hasLocalProfile) {
+      setIsHydrated(true);
+    } else {
+      void supabase.auth
+        .getSession()
+        .then(({ data }) => {
+          if (!mounted) return;
+          if (data.session?.user) {
+            const restored = buildStudentProfileFromUser(data.session.user);
+            setStudentState(restored);
+            hydrateStudentFromDb(restored.id);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (mounted) {
+            setIsHydrated(true);
+          }
+        });
+    }
+
+    const authSubscription = supabase
+      ? supabase.auth.onAuthStateChange((event, session) => {
+          if (!mounted) return;
+          if (event === "SIGNED_OUT") {
+            setStudentState(null);
+            return;
+          }
+          if (session?.user && !localStorage.getItem(STUDENT_PROFILE_STORAGE_KEY)) {
+            const restored = buildStudentProfileFromUser(session.user);
+            setStudentState(restored);
+            hydrateStudentFromDb(restored.id);
+          }
+        })
+      : null;
 
     return () => {
+      mounted = false;
+      authSubscription?.data.subscription.unsubscribe();
       unsubscribe();
       audioController.stop();
     };

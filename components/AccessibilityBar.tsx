@@ -72,6 +72,7 @@ export function AccessibilityBar() {
     mode,
     setMode,
     student,
+    resetStudent,
     isSpeaking,
     stopSpeaking,
     focusGuardEnabled,
@@ -136,6 +137,7 @@ export function AccessibilityBar() {
     audioController.stop();
     stopSpeaking();
     clearGuest();
+    resetStudent();
     if (typeof window !== "undefined") {
       localStorage.removeItem("aapka_teacher_student");
       localStorage.removeItem("aapka_teacher_student_profile");

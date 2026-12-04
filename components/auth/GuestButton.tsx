@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sparkles } from "lucide-react";
+import { useAccessibility } from "@/components/AccessibilityProvider";
 import { enterAsGuest } from "@/lib/auth/guest";
+import { getStoredStudentProfile } from "@/lib/auth/student-id";
 
 interface GuestButtonProps {
   className?: string;
@@ -11,12 +13,17 @@ interface GuestButtonProps {
 
 export function GuestButton({ className = "" }: GuestButtonProps) {
   const router = useRouter();
+  const { setStudent } = useAccessibility();
   const [loading, setLoading] = useState(false);
 
   const handleGuest = () => {
     try {
       setLoading(true);
       enterAsGuest();
+      const guestProfile = getStoredStudentProfile();
+      if (guestProfile) {
+        setStudent(guestProfile);
+      }
       router.push("/app");
     } catch {
       router.push("/app");
