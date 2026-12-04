@@ -4,21 +4,26 @@ import {
   type GenerateContentResponse,
 } from "@google/genai";
 
-export const GEMINI_MODEL = "gemini-2.5-flash";
+export const GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 const STANDARD_FALLBACK_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-3-flash-preview",
   "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
   "gemini-flash-latest",
 ];
 
 const FAST_FALLBACK_MODELS = [
-  "gemini-2.5-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-3-flash-preview",
   "gemini-2.5-flash-lite",
-  "gemini-flash-latest",
+  "gemini-flash-lite-latest",
 ];
 
 const thinkingUnsupportedModels = new Set<string>([
+  "gemini-3.5-flash-lite",
   "gemini-flash-lite-latest",
   "gemini-flash-latest",
 ]);
@@ -93,7 +98,7 @@ export async function generateContentResilient(
     model: explicitModel,
     preferFast,
     noRetryOnQuota,
-    timeoutMs = 18000,
+    timeoutMs = 15000,
     ...rest
   } = params;
 
@@ -170,7 +175,30 @@ export async function generateContentResilient(
     }
   };
 
+  const formatGeminiError = (err: unknown): Error => {
+    const raw = err instanceof Error ? err.message : String(err || "");
+    if (/503|UNAVAILABLE|high demand/i.test(raw)) {
+      return new Error(
+        "The AI vision service is temporarily experiencing high demand. Please wait a few seconds and try again."
+      );
+    }
+    if (/429|RESOURCE_EXHAUSTED/i.test(raw)) {
+      return new Error(
+        "AI rate limit reached right now. Please wait a moment and try again."
+      );
+    }
+    if (/GEMINI_TIMEOUT/i.test(raw)) {
+      return new Error(
+        "The AI request took too long to respond. Please try again with a clearer photo."
+      );
+    }
+    return err instanceof Error
+      ? err
+      : new Error("All Gemini models failed to generate content.");
+  };
+
   let lastError: unknown;
+  let sawTransientBusy = false;
 
   for (const model of candidates) {
     try {
@@ -191,6 +219,7 @@ export async function generateContentResilient(
         msg.includes("ECONNRESET") ||
         msg.includes("ETIMEDOUT");
       if (isBusyError) {
+        sawTransientBusy = true;
         modelBusyUntil.set(model, Date.now() + 45_000);
       }
       const isQuotaError = msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED");
@@ -200,14 +229,23 @@ export async function generateContentResilient(
         (noRetryOnQuota && isQuotaError) ||
         (!shouldFallbackModel(err) && !canFallbackOnToolsError)
       ) {
-        throw err;
+        throw formatGeminiError(err);
       }
     }
   }
 
-  throw lastError instanceof Error
-    ? lastError
-    : new Error("All Gemini models failed to generate content.");
+  if (sawTransientBusy && !noRetryOnQuota) {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    for (const model of uniqueCandidates.slice(0, 2)) {
+      try {
+        return await attemptModel(model);
+      } catch (err) {
+        lastError = err;
+      }
+    }
+  }
+
+  throw formatGeminiError(lastError);
 }
 
 export function extractJsonFromText<T>(rawText: string): T {

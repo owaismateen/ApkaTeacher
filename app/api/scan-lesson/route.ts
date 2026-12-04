@@ -742,7 +742,6 @@ Return ONLY valid JSON:
         );
         const step2Response = await Promise.race([
           generateContentResilient({
-            model: "gemini-2.5-flash",
             preferFast: true,
             noRetryOnQuota: true,
             timeoutMs: 2500,
@@ -891,9 +890,8 @@ Return ONLY valid JSON:
     });
 
     const step1Promise = generateContentResilient({
-      model: "gemini-2.5-flash",
       preferFast: true,
-      timeoutMs: 22000,
+      timeoutMs: 18000,
       contents: step1Contents,
       config: {
         thinkingConfig: { thinkingBudget: 0 },
