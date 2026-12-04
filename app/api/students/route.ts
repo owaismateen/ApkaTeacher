@@ -125,13 +125,36 @@ export async function POST(request: NextRequest) {
         .update(updates)
         .eq("id", body.id)
         .select("*")
-        .single();
+        .maybeSingle();
 
       if (updateError) {
         return NextResponse.json({ error: updateError.message }, { status: 500 });
       }
 
-      return NextResponse.json({ student: updated });
+      if (updated) {
+        return NextResponse.json({ student: updated });
+      }
+
+      const { data: upserted, error: upsertError } = await supabase
+        .from("students")
+        .upsert(
+          {
+            id: body.id,
+            name: updates.name || "Student",
+            board: updates.board || "General",
+            grade: updates.grade || "General",
+            accessibility_mode: updates.accessibility_mode || "standard",
+          },
+          { onConflict: "id" }
+        )
+        .select("*")
+        .single();
+
+      if (upsertError) {
+        return NextResponse.json({ error: upsertError.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ student: upserted });
     }
 
     const name = typeof body.name === "string" ? body.name.trim() : "";

@@ -167,6 +167,53 @@ export function getSupabaseClient(): SupabaseClient<Database> {
   return cachedClient;
 }
 
+export async function ensureStudentRecordExists(
+  studentId: string,
+  defaults?: {
+    name?: string;
+    board?: string;
+    grade?: string;
+    accessibility_mode?: AccessibilityMode;
+  }
+): Promise<void> {
+  const cleanId = studentId.trim();
+  if (!cleanId) {
+    throw new Error("studentId is required.");
+  }
+
+  const supabase = getSupabaseClient();
+  const { data: existing, error: selectError } = await supabase
+    .from("students")
+    .select("id")
+    .eq("id", cleanId)
+    .maybeSingle();
+
+  if (selectError) {
+    throw new Error(`Failed to verify student: ${selectError.message}`);
+  }
+
+  if (existing) {
+    return;
+  }
+
+  const { error: upsertError } = await supabase
+    .from("students")
+    .upsert(
+      {
+        id: cleanId,
+        name: defaults?.name?.trim() || "Student",
+        board: defaults?.board?.trim() || "General",
+        grade: defaults?.grade?.trim() || "General",
+        accessibility_mode: defaults?.accessibility_mode || "standard",
+      },
+      { onConflict: "id", ignoreDuplicates: true }
+    );
+
+  if (upsertError) {
+    throw new Error(`Failed to ensure student record: ${upsertError.message}`);
+  }
+}
+
 export async function upsertMasteryRecord(params: {
   studentId: string;
   subject: string;
@@ -177,6 +224,7 @@ export async function upsertMasteryRecord(params: {
   onlyIfMissing?: boolean;
   mergeWeakConcepts?: boolean;
 }): Promise<MasteryRecord | null> {
+  await ensureStudentRecordExists(params.studentId);
   const supabase = getSupabaseClient();
   const normalizedScore = Math.max(0, Math.min(100, Math.round(params.masteryScore)));
 
@@ -249,6 +297,7 @@ export async function insertStudySessionRecord(params: {
   explanationEnglish: string;
   boardQuestions: BoardQuestion[];
 }): Promise<StudySession> {
+  await ensureStudentRecordExists(params.studentId);
   const supabase = getSupabaseClient();
   const { data, error } = await supabase
     .from("study_sessions")

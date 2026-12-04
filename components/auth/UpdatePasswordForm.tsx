@@ -6,7 +6,7 @@ import { AlertCircle, ArrowLeft, CheckCircle2, KeyRound } from "lucide-react";
 import { clearGuest } from "@/lib/auth/guest";
 import { formatAuthError } from "@/lib/auth/error-messages";
 import { getPasswordStrength } from "@/lib/auth/password-strength";
-import { ensureStudentId } from "@/lib/auth/student-id";
+import { saveLocalStudentProfile } from "@/lib/auth/student-id";
 import { getBrowserSupabase } from "@/lib/auth/supabase-browser";
 
 interface UpdatePasswordFormProps {
@@ -67,7 +67,16 @@ export function UpdatePasswordForm({
       clearGuest();
       const studentId = data.user?.user_metadata?.student_id || data.user?.id;
       if (studentId) {
-        ensureStudentId(studentId);
+        const meta = data.user?.user_metadata || {};
+        const focus = [meta.primary_subject, meta.study_goal]
+          .filter(Boolean)
+          .join(" • ");
+        saveLocalStudentProfile({
+          id: studentId,
+          name: meta.full_name || "Student",
+          grade: meta.grade_level || "General",
+          board: focus || "General",
+        });
       }
 
       setUpdated(true);
