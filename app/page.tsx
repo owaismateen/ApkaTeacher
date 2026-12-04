@@ -5,9 +5,9 @@ import { BarChart3, Camera, Loader2, Mic } from "lucide-react";
 import { useAccessibility } from "@/components/AccessibilityProvider";
 import { MasteryDashboardTab } from "@/components/MasteryDashboardTab";
 import { OnboardingCard } from "@/components/OnboardingCard";
-import { ScanLearnTab } from "@/components/ScanLearnTab";
+import { ScanLearnTab, type ScanTabMode } from "@/components/ScanLearnTab";
 import { VivaTab } from "@/components/VivaTab";
-import type { ScanLessonResult } from "@/types";
+import type { CheckWorkResult, ScanLessonResult } from "@/types";
 
 type WorkspaceTab = "scan" | "viva" | "mastery";
 
@@ -42,9 +42,12 @@ export default function HomePage() {
     useAccessibility();
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("scan");
+  const [scanMode, setScanMode] = useState<ScanTabMode>("explain");
   const [activeLesson, setActiveLesson] = useState<ScanLessonResult | null>(
     null
   );
+  const [activeCheckResult, setActiveCheckResult] =
+    useState<CheckWorkResult | null>(null);
   const [vivaAutoStartSignal, setVivaAutoStartSignal] = useState(0);
   const [dashboardRefreshKey, setDashboardRefreshKey] = useState(0);
 
@@ -67,6 +70,13 @@ export default function HomePage() {
     setDashboardRefreshKey((k) => k + 1);
   };
 
+  const handleCheckWorkReady = (result: CheckWorkResult) => {
+    setActiveCheckResult(result);
+    if (result.dbUpdated) {
+      setDashboardRefreshKey((k) => k + 1);
+    }
+  };
+
   const handleStartViva = (lesson: ScanLessonResult) => {
     setActiveLesson(lesson);
     setVivaAutoStartSignal((s) => s + 1);
@@ -76,6 +86,7 @@ export default function HomePage() {
 
   const handleOpenSession = (lesson: ScanLessonResult) => {
     setActiveLesson(lesson);
+    setScanMode("explain");
     switchTab("scan");
   };
 
@@ -135,7 +146,11 @@ export default function HomePage() {
       {activeTab === "scan" && (
         <ScanLearnTab
           activeLesson={activeLesson}
+          activeCheckResult={activeCheckResult}
+          scanMode={scanMode}
+          onScanModeChange={setScanMode}
           onLessonReady={handleLessonReady}
+          onCheckWorkReady={handleCheckWorkReady}
           onStartViva={handleStartViva}
         />
       )}

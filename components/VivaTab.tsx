@@ -4,19 +4,35 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   Database,
+  Gauge,
   Loader2,
   Mic,
+  PhoneCall,
+  PhoneOff,
   Play,
   RotateCcw,
   Send,
   Sparkles,
   Square,
   Volume2,
+  VolumeX,
 } from "lucide-react";
 import { useAccessibility } from "@/components/AccessibilityProvider";
+import {
+  MicAudioVisualizer,
+  TtsSpeakingWave,
+} from "@/components/AudioVisualizer";
+import {
+  FocusGuardBanner,
+  FocusGuardToggle,
+} from "@/components/FocusGuardBanner";
+import { useStudyFocusGuard } from "@/hooks/useStudyFocusGuard";
+import { useVoiceRecorderVad } from "@/hooks/useVoiceRecorderVad";
 import type {
   MasteryRecord,
   ScanLessonResult,
+  TeacherEmotion,
+  TtsPlaybackSpeed,
   VivaAgentResponse,
   VivaHistoryItem,
 } from "@/types";
@@ -27,44 +43,24 @@ interface VivaTabProps {
   onMasteryUpdated?: (record: MasteryRecord) => void;
 }
 
-function getSupportedAudioMimeType(): string {
-  if (typeof MediaRecorder === "undefined") {
-    return "";
-  }
-  const candidates = [
-    "audio/webm;codecs=opus",
-    "audio/webm",
-    "audio/mp4",
-    "audio/ogg;codecs=opus",
-  ];
-  for (const type of candidates) {
-    if (MediaRecorder.isTypeSupported(type)) {
-      return type;
-    }
-  }
-  return "";
-}
-
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const result = typeof reader.result === "string" ? reader.result : "";
-      const commaIdx = result.indexOf(",");
-      resolve(commaIdx !== -1 ? result.slice(commaIdx + 1) : result);
-    };
-    reader.onerror = () => reject(new Error("Failed to read recorded audio."));
-    reader.readAsDataURL(blob);
-  });
-}
+const SPEED_OPTIONS: TtsPlaybackSpeed[] = [0.85, 1, 1.15];
 
 export function VivaTab({
   activeLesson,
   autoStartSignal,
   onMasteryUpdated,
 }: VivaTabProps) {
-  const { mode, student, speakText, stopSpeaking, isSpeaking, announce } =
-    useAccessibility();
+  const {
+    mode,
+    student,
+    speakText,
+    prefetchText,
+    stopSpeaking,
+    isSpeaking,
+    ttsSpeed,
+    setTtsSpeed,
+    announce,
+  } = useAccessibility();
 
   const [subject, setSubject] = useState(activeLesson?.subject || "Physics");
   const [topicTitle, setTopicTitle] = useState(
@@ -77,25 +73,29 @@ export function VivaTab({
 
   const [history, setHistory] = useState<VivaHistoryItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [waveLevels, setWaveLevels] = useState<number[]>([
-    0.25, 0.4, 0.65, 0.5, 0.75, 0.45, 0.3,
-  ]);
   const [textAnswer, setTextAnswer] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [latestMastery, setLatestMastery] = useState<MasteryRecord | null>(null);
   const [questionNumber, setQuestionNumber] = useState(0);
   const [isRoundComplete, setIsRoundComplete] = useState(false);
   const [showRoman, setShowRoman] = useState(false);
+  const [isLiveTalk, setIsLiveTalk] = useState(false);
 
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const animFrameRef = useRef<number | null>(null);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lastAutoStartRef = useRef<number>(0);
+  const liveTalkRef = useRef<boolean>(false);
+  const isLoadingRef = useRef<boolean>(false);
+  const isRoundCompleteRef = useRef<boolean>(false);
+  const mountedRef = useRef<boolean>(true);
+  const liveRestartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const historyRef = useRef<VivaHistoryItem[]>([]);
+  const reportActivityRef = useRef<() => void>(() => {});
+  const startRecordingRef = useRef<(vad: boolean) => Promise<boolean>>(
+    async () => false
+  );
+
+  historyRef.current = history;
+  isLoadingRef.current = isLoading;
+  isRoundCompleteRef.current = isRoundComplete;
 
   const isLowVision = mode === "low-vision";
   const isVoice = mode === "voice";
@@ -109,31 +109,45 @@ export function VivaTab({
     }
   }, [activeLesson]);
 
-  const cleanupRecordingResources = useCallback(() => {
-    if (animFrameRef.current) {
-      cancelAnimationFrame(animFrameRef.current);
-      animFrameRef.current = null;
+  const clearLiveTimer = useCallback(() => {
+    if (liveRestartTimerRef.current) {
+      clearTimeout(liveRestartTimerRef.current);
+      liveRestartTimerRef.current = null;
     }
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    if (audioContextRef.current) {
-      void audioContextRef.current.close().catch(() => {});
-      audioContextRef.current = null;
-    }
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
-      mediaStreamRef.current = null;
-    }
-    setWaveLevels([0.25, 0.4, 0.65, 0.5, 0.75, 0.45, 0.3]);
   }, []);
 
-  useEffect(() => {
-    return () => {
-      cleanupRecordingResources();
-    };
-  }, [cleanupRecordingResources]);
+  const speakAndContinueLive = useCallback(
+    async (
+      text: string,
+      emotion: TeacherEmotion = "encouraging",
+      roundDone = false
+    ) => {
+      clearLiveTimer();
+      await speakText(text, "ur", { emotion });
+      if (
+        mountedRef.current &&
+        liveTalkRef.current &&
+        !isLoadingRef.current &&
+        !roundDone &&
+        !isRoundCompleteRef.current
+      ) {
+        liveRestartTimerRef.current = setTimeout(() => {
+          if (
+            mountedRef.current &&
+            liveTalkRef.current &&
+            !isLoadingRef.current &&
+            !isRoundCompleteRef.current
+          ) {
+            void startRecordingRef.current(true);
+          }
+        }, 600);
+      } else if (roundDone && liveTalkRef.current) {
+        liveTalkRef.current = false;
+        setIsLiveTalk(false);
+      }
+    },
+    [clearLiveTimer, speakText]
+  );
 
   const sendVivaTurn = useCallback(
     async (opts: {
@@ -149,14 +163,17 @@ export function VivaTab({
         return;
       }
 
+      reportActivityRef.current();
+      clearLiveTimer();
       setError(null);
       setIsLoading(true);
+      isLoadingRef.current = true;
       stopSpeaking();
 
       const activeSubject = opts.overrideSubject || subject;
       const activeTopic = opts.overrideTopic || topicTitle;
       const activeContext = opts.overrideContext || topicContext;
-      const baseHistory = opts.isInitialStart ? [] : history;
+      const baseHistory = opts.isInitialStart ? [] : historyRef.current;
 
       try {
         const res = await fetch("/api/viva-agent", {
@@ -166,7 +183,7 @@ export function VivaTab({
             studentId: student.id,
             studentName: student.name,
             sessionId: activeLesson?.sessionId,
-            board: student.board,
+            board: student.board || "General",
             grade: student.grade,
             subject: activeSubject,
             topicTitle: activeTopic,
@@ -184,6 +201,10 @@ export function VivaTab({
 
         if (!res.ok) {
           throw new Error(data.error || "Viva agent failed to respond.");
+        }
+
+        if (data.replyUrdu) {
+          prefetchText(data.replyUrdu, "ur", { emotion: data.emotion });
         }
 
         const nowIso = new Date().toISOString();
@@ -205,6 +226,7 @@ export function VivaTab({
           text: `${data.replyUrdu}\n(${data.replyEnglish})`,
           textUrdu: data.replyUrdu,
           textEnglish: data.replyEnglish,
+          emotion: data.emotion,
           toolExecuted: data.toolExecuted,
           updatedMastery: data.updatedMastery,
           timestamp: nowIso,
@@ -213,6 +235,7 @@ export function VivaTab({
         setHistory(nextHistory);
         setQuestionNumber(data.questionNumber);
         setIsRoundComplete(data.isRoundComplete);
+        isRoundCompleteRef.current = data.isRoundComplete;
 
         if (data.toolExecuted && data.updatedMastery) {
           setLatestMastery(data.updatedMastery);
@@ -224,22 +247,34 @@ export function VivaTab({
           announce(data.replyEnglish);
         }
 
-        void speakText(data.replyUrdu, "ur");
+        setIsLoading(false);
+        isLoadingRef.current = false;
+
+        void speakAndContinueLive(
+          data.replyUrdu,
+          data.emotion,
+          data.isRoundComplete
+        );
       } catch (err) {
         const msg =
           err instanceof Error ? err.message : "Failed to run viva turn.";
         setError(msg);
         announce(`Error: ${msg}`);
-      } finally {
         setIsLoading(false);
+        isLoadingRef.current = false;
+        if (liveTalkRef.current) {
+          liveTalkRef.current = false;
+          setIsLiveTalk(false);
+        }
       }
     },
     [
       activeLesson?.sessionId,
       announce,
-      history,
+      clearLiveTimer,
       onMasteryUpdated,
-      speakText,
+      prefetchText,
+      speakAndContinueLive,
       stopSpeaking,
       student,
       subject,
@@ -248,12 +283,86 @@ export function VivaTab({
     ]
   );
 
+  const recorder = useVoiceRecorderVad({
+    onAudioReady: async (audioBase64, audioMimeType) => {
+      await sendVivaTurn({ audioBase64, audioMimeType });
+    },
+    onSpeechActivity: () => {
+      reportActivityRef.current();
+    },
+    onTooShort: (wasVad) => {
+      if (wasVad && liveTalkRef.current && mountedRef.current) {
+        liveRestartTimerRef.current = setTimeout(() => {
+          if (
+            mountedRef.current &&
+            liveTalkRef.current &&
+            !isLoadingRef.current &&
+            !isRoundCompleteRef.current
+          ) {
+            void startRecordingRef.current(true);
+          }
+        }, 400);
+        return;
+      }
+      setError("Recording was too short. Please speak clearly and try again.");
+    },
+    onError: (msg) => {
+      setError(msg);
+      liveTalkRef.current = false;
+      setIsLiveTalk(false);
+    },
+  });
+
+  startRecordingRef.current = recorder.startRecording;
+  const recorderStop = recorder.stopRecording;
+  const recorderStart = recorder.startRecording;
+  const isRecorderRecording = recorder.isRecording;
+
+  const focusGuard = useStudyFocusGuard({
+    isActive: history.length > 0 || isLiveTalk,
+    isBusy: isLoading,
+    isTeacherSpeaking: isSpeaking,
+    turnKey: `${history.length}-${questionNumber}`,
+    speakAlert: (alertText, emotion) =>
+      speakAndContinueLive(alertText, emotion, false),
+    prefetchAlert: (alertText, emotion) =>
+      prefetchText(alertText, "ur", { emotion }),
+    onBeforeAlertSpeak: () => {
+      if (recorder.isRecordingRef.current) {
+        recorderStop(true);
+      }
+    },
+  });
+
+  reportActivityRef.current = focusGuard.reportActivity;
+
+  const stopLiveMode = useCallback(() => {
+    liveTalkRef.current = false;
+    setIsLiveTalk((prev) => (prev ? false : prev));
+    clearLiveTimer();
+    recorderStop(true);
+    stopSpeaking();
+  }, [clearLiveTimer, recorderStop, stopSpeaking]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      liveTalkRef.current = false;
+      clearLiveTimer();
+      stopSpeaking();
+    };
+  }, [clearLiveTimer, stopSpeaking]);
+
   const startNewRound = useCallback(
     (overrideLesson?: ScanLessonResult | null) => {
+      clearLiveTimer();
+      recorderStop(true);
       setHistory([]);
       setLatestMastery(null);
       setQuestionNumber(1);
       setIsRoundComplete(false);
+      isRoundCompleteRef.current = false;
       void sendVivaTurn({
         isInitialStart: true,
         overrideSubject: overrideLesson?.subject,
@@ -261,7 +370,7 @@ export function VivaTab({
         overrideContext: overrideLesson?.explanationEnglish,
       });
     },
-    [sendVivaTurn]
+    [clearLiveTimer, recorderStop, sendVivaTurn]
   );
 
   useEffect(() => {
@@ -275,128 +384,60 @@ export function VivaTab({
     }
   }, [activeLesson, autoStartSignal, startNewRound]);
 
-  const stopRecording = useCallback(() => {
-    if (
-      mediaRecorderRef.current &&
-      mediaRecorderRef.current.state !== "inactive"
-    ) {
-      mediaRecorderRef.current.stop();
+  const toggleLiveMode = async () => {
+    if (isLiveTalk) {
+      stopLiveMode();
+      return;
     }
-    setIsRecording(false);
-  }, []);
-
-  const startRecording = useCallback(async () => {
     if (isLoading) {
       return;
     }
+    setError(null);
+    clearLiveTimer();
+    stopSpeaking();
+    liveTalkRef.current = true;
+    setIsLiveTalk(true);
+    announce("Live Talk Mode enabled for Spoken Urdu Viva.");
 
-    if (
-      typeof navigator === "undefined" ||
-      !navigator.mediaDevices?.getUserMedia ||
-      typeof MediaRecorder === "undefined"
-    ) {
-      setError(
-        "Microphone recording is not supported in this browser. Please type your answer below."
-      );
+    if (history.length === 0 || isRoundComplete) {
+      startNewRound();
       return;
     }
 
-    try {
-      stopSpeaking();
-      setError(null);
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mediaStreamRef.current = stream;
-
-      const mimeType = getSupportedAudioMimeType();
-      let recorder: MediaRecorder;
-      try {
-        recorder = mimeType
-          ? new MediaRecorder(stream, {
-              mimeType,
-              audioBitsPerSecond: 24000,
-            })
-          : new MediaRecorder(stream, { audioBitsPerSecond: 24000 });
-      } catch {
-        recorder = mimeType
-          ? new MediaRecorder(stream, { mimeType })
-          : new MediaRecorder(stream);
-      }
-
-      audioChunksRef.current = [];
-      mediaRecorderRef.current = recorder;
-
-      recorder.ondataavailable = (event) => {
-        if (event.data && event.data.size > 0) {
-          audioChunksRef.current.push(event.data);
-        }
-      };
-
-      recorder.onstop = async () => {
-        const finalMime = recorder.mimeType || mimeType || "audio/webm";
-        const blob = new Blob(audioChunksRef.current, { type: finalMime });
-        cleanupRecordingResources();
-
-        if (blob.size < 400) {
-          setError("Recording was too short. Please speak clearly and try again.");
-          return;
-        }
-
-        try {
-          const base64 = await blobToBase64(blob);
-          const cleanMime = finalMime.split(";")[0] || "audio/webm";
-          await sendVivaTurn({
-            audioBase64: base64,
-            audioMimeType: cleanMime,
-          });
-        } catch (err) {
-          setError(
-            err instanceof Error ? err.message : "Audio processing failed."
-          );
-        }
-      };
-
-      if (typeof AudioContext !== "undefined") {
-        const audioCtx = new AudioContext();
-        audioContextRef.current = audioCtx;
-        const source = audioCtx.createMediaStreamSource(stream);
-        const analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 32;
-        source.connect(analyser);
-        const dataArray = new Uint8Array(analyser.frequencyBinCount);
-
-        const updateWave = () => {
-          analyser.getByteFrequencyData(dataArray);
-          const bars = Array.from({ length: 7 }, (_, i) => {
-            const val = dataArray[i % dataArray.length] ?? 0;
-            return Math.max(0.18, Math.min(1, val / 180));
-          });
-          setWaveLevels(bars);
-          animFrameRef.current = requestAnimationFrame(updateWave);
-        };
-        animFrameRef.current = requestAnimationFrame(updateWave);
-      }
-
-      setRecordingSeconds(0);
-      timerRef.current = setInterval(() => {
-        setRecordingSeconds((prev) => prev + 1);
-      }, 1000);
-
-      recorder.start();
-      setIsRecording(true);
-      announce("Recording your spoken Urdu answer. Tap Stop when finished.");
-    } catch {
-      cleanupRecordingResources();
-      setError(
-        "Microphone permission denied or unavailable. You can type your answer below."
-      );
+    const started = await recorder.startRecording(true);
+    if (!started) {
+      liveTalkRef.current = false;
+      setIsLiveTalk(false);
     }
-  }, [
-    announce,
-    cleanupRecordingResources,
-    isLoading,
-    sendVivaTurn,
-    stopSpeaking,
-  ]);
+  };
+
+  const handleInterruptTeacher = () => {
+    clearLiveTimer();
+    stopSpeaking();
+    if (liveTalkRef.current && !isLoading && !isRoundComplete) {
+      liveRestartTimerRef.current = setTimeout(() => {
+        if (
+          mountedRef.current &&
+          liveTalkRef.current &&
+          !isLoadingRef.current &&
+          !isRoundCompleteRef.current
+        ) {
+          void recorder.startRecording(true);
+        }
+      }, 250);
+    }
+  };
+
+  const handleManualMicToggle = () => {
+    if (recorder.isRecording) {
+      recorder.stopRecording(false);
+    } else {
+      clearLiveTimer();
+      stopSpeaking();
+      void recorder.startRecording(liveTalkRef.current);
+      announce("Recording your spoken Urdu answer. Tap Stop when finished.");
+    }
+  };
 
   useEffect(() => {
     if (!isVoice) {
@@ -418,10 +459,12 @@ export function VivaTab({
         e.preventDefault();
         if (history.length === 0 && !isLoading) {
           startNewRound();
-        } else if (isRecording) {
-          stopRecording();
+        } else if (isRecorderRecording) {
+          recorderStop(false);
         } else if (!isLoading) {
-          void startRecording();
+          clearLiveTimer();
+          stopSpeaking();
+          void recorderStart(liveTalkRef.current);
         }
       }
     };
@@ -429,13 +472,15 @@ export function VivaTab({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    clearLiveTimer,
     history.length,
     isLoading,
-    isRecording,
+    isRecorderRecording,
     isVoice,
+    recorderStart,
+    recorderStop,
     startNewRound,
-    startRecording,
-    stopRecording,
+    stopSpeaking,
   ]);
 
   const handleTextSubmit = (e: React.FormEvent) => {
@@ -447,6 +492,14 @@ export function VivaTab({
     setTextAnswer("");
     void sendVivaTurn({ userText: clean });
   };
+
+  const liveStatusText = recorder.isRecording
+    ? "Listening..."
+    : isLoading
+      ? "Teacher is thinking..."
+      : isSpeaking
+        ? "Teacher is speaking..."
+        : "Hands-free ready";
 
   const cardClass = `rounded-2xl p-4 sm:p-5 ${
     isLowVision ? "border-4 border-[#FACC15]" : "border"
@@ -491,6 +544,67 @@ export function VivaTab({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <FocusGuardToggle
+              enabled={focusGuard.guardEnabled}
+              onToggle={focusGuard.toggleGuard}
+            />
+
+            <button
+              type="button"
+              disabled={isLoading && !isLiveTalk}
+              onClick={() => void toggleLiveMode()}
+              className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition disabled:opacity-60"
+              style={{
+                backgroundColor: isLiveTalk ? "#EF4444" : "var(--app-accent)",
+                color: isLiveTalk ? "#FFFFFF" : "#09090B",
+              }}
+            >
+              {isLiveTalk ? (
+                <>
+                  <PhoneOff className="h-3.5 w-3.5" />
+                  <span>Stop Live Mode</span>
+                </>
+              ) : (
+                <>
+                  <PhoneCall className="h-3.5 w-3.5" />
+                  <span>Live Talk Mode (Hands-Free)</span>
+                </>
+              )}
+            </button>
+
+            <div
+              className="inline-flex items-center gap-1 rounded-xl border p-1"
+              style={{
+                backgroundColor: "var(--app-card-elevated)",
+                borderColor: "var(--app-border)",
+              }}
+            >
+              <Gauge
+                className="ml-1.5 h-3.5 w-3.5"
+                style={{ color: "var(--app-muted)" }}
+              />
+              {SPEED_OPTIONS.map((spd) => {
+                const active = ttsSpeed === spd;
+                return (
+                  <button
+                    key={spd}
+                    type="button"
+                    onClick={() => setTtsSpeed(spd)}
+                    aria-pressed={active}
+                    className="rounded-lg px-2 py-1 text-xs font-bold transition"
+                    style={{
+                      backgroundColor: active
+                        ? "var(--app-accent)"
+                        : "transparent",
+                      color: active ? "#09090B" : "var(--app-text)",
+                    }}
+                  >
+                    {spd}x
+                  </button>
+                );
+              })}
+            </div>
+
             <button
               type="button"
               onClick={() => setShowRoman((prev) => !prev)}
@@ -519,6 +633,50 @@ export function VivaTab({
             </button>
           </div>
         </div>
+
+        {isLiveTalk && (
+          <div
+            className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5"
+            style={{
+              backgroundColor: "var(--app-card-elevated)",
+              borderColor: "var(--app-accent)",
+            }}
+          >
+            <div className="flex items-center gap-2">
+              <span className="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" />
+              <span className="text-xs font-bold sm:text-sm">
+                Live Call Active — {liveStatusText}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {recorder.isRecording && (
+                <button
+                  type="button"
+                  onClick={() => recorder.stopRecording(false)}
+                  className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold"
+                  style={{
+                    backgroundColor: "var(--app-accent)",
+                    color: "#09090B",
+                  }}
+                >
+                  <Send className="h-3 w-3" />
+                  <span>Send Now</span>
+                </button>
+              )}
+              {isSpeaking && (
+                <button
+                  type="button"
+                  onClick={handleInterruptTeacher}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-500/60 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-300"
+                >
+                  <VolumeX className="h-3 w-3" />
+                  <span>Interrupt / Stop Teacher</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {history.length === 0 && (
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -567,6 +725,11 @@ export function VivaTab({
           </div>
         )}
       </section>
+
+      <FocusGuardBanner
+        alert={focusGuard.activeAlert}
+        onDismiss={focusGuard.dismissAlert}
+      />
 
       {latestMastery && (
         <section
@@ -633,30 +796,49 @@ export function VivaTab({
               listen to your voice answer, and update your Mastery Tracker
               automatically.
             </p>
-            <button
-              type="button"
-              onClick={() => startNewRound()}
-              disabled={isLoading}
-              className={`mt-5 inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3.5 font-bold transition disabled:opacity-60 ${
-                isLowVision || isVoice ? "min-h-[60px] w-full text-lg" : ""
-              }`}
-              style={{
-                backgroundColor: "var(--app-accent)",
-                color: "#09090B",
-              }}
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                  <span>Starting Viva...</span>
-                </>
-              ) : (
-                <>
-                  <Volume2 className="h-5 w-5" />
-                  <span>Start Spoken Urdu Viva</span>
-                </>
-              )}
-            </button>
+            <div className="mt-5 flex flex-col justify-center gap-3 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => startNewRound()}
+                disabled={isLoading}
+                className={`inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3.5 font-bold transition disabled:opacity-60 ${
+                  isLowVision || isVoice ? "min-h-[60px] text-lg" : ""
+                }`}
+                style={{
+                  backgroundColor: "var(--app-accent)",
+                  color: "#09090B",
+                }}
+              >
+                {isLoading ? (
+                  <>
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <span>Starting Viva...</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-5 w-5" />
+                    <span>Start Spoken Urdu Viva</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void toggleLiveMode()}
+                disabled={isLoading}
+                className={`inline-flex items-center justify-center gap-2 rounded-xl border px-6 py-3.5 font-bold transition disabled:opacity-60 ${
+                  isLowVision || isVoice ? "min-h-[60px] text-lg" : ""
+                }`}
+                style={{
+                  backgroundColor: "var(--app-card-elevated)",
+                  borderColor: "var(--app-accent-secondary)",
+                  color: "var(--app-accent-secondary)",
+                }}
+              >
+                <PhoneCall className="h-5 w-5" />
+                <span>Start Live Talk (Hands-Free)</span>
+              </button>
+            </div>
           </div>
         ) : (
           <div className="space-y-4">
@@ -703,14 +885,21 @@ export function VivaTab({
                           onClick={() =>
                             isSpeaking
                               ? stopSpeaking()
-                              : void speakText(item.textUrdu || "", "ur")
+                              : void speakText(item.textUrdu || "", "ur", {
+                                  emotion: item.emotion || "encouraging",
+                                })
                           }
                           aria-label="Play Urdu Reply"
-                          className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold"
+                          className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold"
                           style={{ borderColor: "var(--app-border)" }}
                         >
                           <Play className="h-3 w-3 fill-current" />
-                          <span>Listen</span>
+                          <span>{isSpeaking ? "Pause" : "Listen"}</span>
+                          <TtsSpeakingWave
+                            isSpeaking={isSpeaking}
+                            mode={mode}
+                            compact
+                          />
                         </button>
                       )}
                     </div>
@@ -793,40 +982,31 @@ export function VivaTab({
           )}
 
           <div className="flex flex-col items-center gap-3">
-            {isRecording && (
-              <div className="flex h-10 items-center justify-center gap-1.5">
-                {waveLevels.map((level, idx) => (
-                  <span
-                    key={idx}
-                    className="w-2 rounded-full transition-all duration-75"
-                    style={{
-                      height: `${Math.round(level * 38)}px`,
-                      backgroundColor: "var(--app-accent)",
-                    }}
-                  />
-                ))}
-                <span className="ml-2 text-xs font-mono font-bold text-red-400">
-                  REC 0:{recordingSeconds.toString().padStart(2, "0")}
-                </span>
-              </div>
-            )}
+            <MicAudioVisualizer
+              stream={recorder.activeStream}
+              isRecording={recorder.isRecording}
+              recordingSeconds={recorder.recordingSeconds}
+              mode={mode}
+            />
 
             <button
               type="button"
               disabled={isLoading}
-              onClick={isRecording ? stopRecording : () => void startRecording()}
+              onClick={handleManualMicToggle}
               className={`flex w-full items-center justify-center gap-3 rounded-2xl px-6 py-4 font-bold transition disabled:opacity-60 ${
                 isLowVision || isVoice ? "min-h-[68px] text-xl" : "text-base"
               }`}
               style={{
-                backgroundColor: isRecording ? "#EF4444" : "var(--app-accent)",
-                color: isRecording ? "#FFFFFF" : "#09090B",
+                backgroundColor: recorder.isRecording
+                  ? "#EF4444"
+                  : "var(--app-accent)",
+                color: recorder.isRecording ? "#FFFFFF" : "#09090B",
               }}
             >
-              {isRecording ? (
+              {recorder.isRecording ? (
                 <>
                   <Square className="h-5 w-5 fill-current" />
-                  <span>Stop & Submit Urdu Answer</span>
+                  <span>Send Now &amp; Submit Answer</span>
                 </>
               ) : (
                 <>
@@ -840,8 +1020,11 @@ export function VivaTab({
               <input
                 type="text"
                 value={textAnswer}
-                onChange={(e) => setTextAnswer(e.target.value)}
-                disabled={isLoading || isRecording}
+                onChange={(e) => {
+                  setTextAnswer(e.target.value);
+                  focusGuard.reportActivity();
+                }}
+                disabled={isLoading || recorder.isRecording}
                 placeholder="Or type your Urdu / English answer..."
                 className={`flex-1 rounded-xl border px-4 py-3 text-sm outline-none ${
                   isLowVision ? "border-2 text-lg min-h-[54px]" : ""
@@ -854,7 +1037,7 @@ export function VivaTab({
               />
               <button
                 type="submit"
-                disabled={isLoading || isRecording || !textAnswer.trim()}
+                disabled={isLoading || recorder.isRecording || !textAnswer.trim()}
                 aria-label="Send Answer"
                 className={`inline-flex items-center justify-center rounded-xl px-4 py-3 font-bold transition disabled:opacity-50 ${
                   isLowVision ? "min-h-[54px]" : ""

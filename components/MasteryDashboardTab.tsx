@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Award,
   BookOpen,
+  Download,
   FileText,
   Loader2,
   Mic,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import { formatStudyLevelLabel } from "@/components/AccessibilityBar";
 import { useAccessibility } from "@/components/AccessibilityProvider";
+import { exportMasteryCheatSheetPdf } from "@/lib/pdfReport";
 import type {
   MasteryDashboardResponse,
   MasteryRecord,
@@ -130,11 +132,11 @@ export function MasteryDashboardTab({
   }, [data?.mastery]);
 
   const handlePrintCheatSheet = () => {
-    setShowCheatSheet(true);
-    announce("Opening printable exam cheat sheet.");
-    setTimeout(() => {
-      window.print();
-    }, 250);
+    if (!data) {
+      return;
+    }
+    announce("Generating light-paper A4 revision cheat sheet PDF.");
+    exportMasteryCheatSheetPdf(data, student);
   };
 
   const startQuickTopicViva = (subject: string, topicTitle: string, notes: string) => {
@@ -210,15 +212,15 @@ export function MasteryDashboardTab({
 
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => exportMasteryCheatSheetPdf(data, student)}
             className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold"
             style={{
               backgroundColor: "var(--app-accent)",
               color: "#09090B",
             }}
           >
-            <Printer className="h-4 w-4" />
-            <span>Print / Save Cheat Sheet PDF</span>
+            <Download className="h-4 w-4" />
+            <span>Download A4 PDF Cheat Sheet</span>
           </button>
         </div>
 
@@ -363,6 +365,20 @@ export function MasteryDashboardTab({
 
             <button
               type="button"
+              onClick={() => setShowCheatSheet(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold sm:text-sm"
+              style={{
+                backgroundColor: "var(--app-card-elevated)",
+                borderColor: "var(--app-border)",
+                color: "var(--app-text)",
+              }}
+            >
+              <Printer className="h-4 w-4" />
+              <span>Preview Sheet</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handlePrintCheatSheet}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold sm:text-sm ${
                 isLowVision || isVoice ? "min-h-[54px] text-base" : ""
@@ -372,8 +388,8 @@ export function MasteryDashboardTab({
                 color: "#09090B",
               }}
             >
-              <Printer className="h-4 w-4" />
-              <span>1-Click Printable Exam Cheat Sheet</span>
+              <Download className="h-4 w-4" />
+              <span>Download A4 Cheat Sheet PDF</span>
             </button>
           </div>
         </div>

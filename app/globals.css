@@ -79,7 +79,7 @@ html[data-a11y-mode="low-vision"] body {
 
 @keyframes pulseBar {
   0%, 100% {
-    transform: scaleY(0.35);
+    transform: scaleY(0.25);
   }
   50% {
     transform: scaleY(1);
@@ -87,8 +87,9 @@ html[data-a11y-mode="low-vision"] body {
 }
 
 .animate-wave-bar {
-  animation: pulseBar 0.85s ease-in-out infinite;
+  animation: pulseBar 0.72s ease-in-out infinite;
   transform-origin: center;
+  will-change: transform;
 }
 
 @media print {

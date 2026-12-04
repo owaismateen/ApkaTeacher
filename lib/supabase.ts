@@ -175,6 +175,7 @@ export async function upsertMasteryRecord(params: {
   weakConcepts: string[];
   revisionNotes: string;
   onlyIfMissing?: boolean;
+  mergeWeakConcepts?: boolean;
 }): Promise<MasteryRecord | null> {
   const supabase = getSupabaseClient();
   const normalizedScore = Math.max(0, Math.min(100, Math.round(params.masteryScore)));
@@ -196,9 +197,10 @@ export async function upsertMasteryRecord(params: {
   }
 
   if (existing) {
-    const mergedWeak = Array.from(
-      new Set(params.weakConcepts.map((c) => c.trim()).filter(Boolean))
-    );
+    const incomingWeak = params.weakConcepts.map((c) => c.trim()).filter(Boolean);
+    const mergedWeak = params.mergeWeakConcepts
+      ? Array.from(new Set([...(existing.weak_concepts ?? []), ...incomingWeak]))
+      : Array.from(new Set(incomingWeak));
     const { data: updated, error: updateError } = await supabase
       .from("mastery_tracker")
       .update({

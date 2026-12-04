@@ -4,25 +4,41 @@ import {
   type GenerateContentResponse,
 } from "@google/genai";
 
-export const GEMINI_MODEL = "gemini-2.5-flash";
+export const GEMINI_MODEL = "gemini-3-flash-preview";
 
 const STANDARD_FALLBACK_MODELS = [
   GEMINI_MODEL,
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite-preview",
+  "gemini-flash-latest",
+  "gemini-3.7-flash",
   "gemini-3.8-flash",
   "gemini-3.6-flash",
-  "gemini-3-flash-preview",
-  "gemini-flash-latest",
+  "gemini-3.5-flash",
   "gemini-3.1-flash-lite",
   "gemini-flash-lite-latest",
 ];
 
 const FAST_FALLBACK_MODELS = [
+  "gemini-3-flash-preview",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite-preview",
   "gemini-3.1-flash-lite",
   "gemini-flash-lite-latest",
-  "gemini-3-flash-preview",
+  "gemini-flash-latest",
+  "gemini-3.7-flash",
   "gemini-3.8-flash",
-  GEMINI_MODEL,
+  "gemini-3.6-flash",
+  "gemini-3.5-flash",
 ];
+
+const thinkingUnsupportedModels = new Set<string>([
+  "gemini-3.5-flash-lite",
+  "gemini-flash-lite-latest",
+  "gemini-flash-latest",
+]);
+
+const modelBusyUntil = new Map<string, number>();
 
 let cachedAi: GoogleGenAI | null = null;
 let cachedStandardModel: string | null = null;
@@ -42,6 +58,11 @@ export function getGeminiClient(): GoogleGenAI {
   return cachedAi;
 }
 
+function isInvalidArgumentError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes("400") || message.includes("INVALID_ARGUMENT");
+}
+
 function shouldFallbackModel(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return (
@@ -51,8 +72,26 @@ function shouldFallbackModel(error: unknown): boolean {
     message.includes("503") ||
     message.includes("UNAVAILABLE") ||
     message.includes("429") ||
-    message.includes("RESOURCE_EXHAUSTED")
+    message.includes("RESOURCE_EXHAUSTED") ||
+    message.includes("fetch failed") ||
+    message.includes("ECONNRESET") ||
+    message.includes("ETIMEDOUT")
   );
+}
+
+function buildConfigForModel(
+  config: GenerateContentParameters["config"],
+  model: string,
+  forceStripThinking = false
+): GenerateContentParameters["config"] {
+  if (!config || !config.thinkingConfig) {
+    return config;
+  }
+  if (!forceStripThinking && !thinkingUnsupportedModels.has(model)) {
+    return config;
+  }
+  const { thinkingConfig: _removed, ...withoutThinking } = config;
+  return withoutThinking;
 }
 
 export async function generateContentResilient(
@@ -72,22 +111,60 @@ export async function generateContentResilient(
     ...(explicitModel ? [explicitModel] : []),
     ...baseList,
   ];
-  const candidates = Array.from(new Set(ordered));
+  const uniqueCandidates = Array.from(new Set(ordered));
+  const now = Date.now();
+  const healthyCandidates = uniqueCandidates.filter(
+    (m) => (modelBusyUntil.get(m) ?? 0) <= now
+  );
+  const busyCandidates = uniqueCandidates.filter(
+    (m) => (modelBusyUntil.get(m) ?? 0) > now
+  );
+  const candidates = [...healthyCandidates, ...busyCandidates];
 
-  let lastError: unknown;
-
-  for (const model of candidates) {
+  const attemptModel = async (model: string): Promise<GenerateContentResponse> => {
+    const preparedConfig = buildConfigForModel(rest.config, model);
     try {
       const response = await ai.models.generateContent({
         ...rest,
+        config: preparedConfig,
         model,
       });
+      modelBusyUntil.delete(model);
       if (preferFast) {
         cachedFastModel = model;
       } else {
         cachedStandardModel = model;
       }
       return response;
+    } catch (firstErr) {
+      if (
+        preparedConfig?.thinkingConfig &&
+        isInvalidArgumentError(firstErr)
+      ) {
+        thinkingUnsupportedModels.add(model);
+        const retryResponse = await ai.models.generateContent({
+          ...rest,
+          config: buildConfigForModel(rest.config, model, true),
+          model,
+        });
+        modelBusyUntil.delete(model);
+        if (preferFast) {
+          cachedFastModel = model;
+        } else {
+          cachedStandardModel = model;
+        }
+        return retryResponse;
+      }
+      throw firstErr;
+    }
+  };
+
+  let lastError: unknown;
+  let sawTransientBusy = false;
+
+  for (const model of candidates) {
+    try {
+      return await attemptModel(model);
     } catch (err) {
       lastError = err;
       if (preferFast && cachedFastModel === model) {
@@ -96,9 +173,35 @@ export async function generateContentResilient(
         cachedStandardModel = null;
       }
       const msg = err instanceof Error ? err.message : String(err);
+      const isBusyError =
+        msg.includes("503") ||
+        msg.includes("UNAVAILABLE") ||
+        msg.includes("fetch failed") ||
+        msg.includes("ECONNRESET") ||
+        msg.includes("ETIMEDOUT");
+      if (isBusyError) {
+        sawTransientBusy = true;
+        modelBusyUntil.set(model, Date.now() + 45_000);
+      }
       const isQuotaError = msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED");
-      if ((noRetryOnQuota && isQuotaError) || !shouldFallbackModel(err)) {
+      const canFallbackOnToolsError =
+        Boolean(rest.config?.tools) && isInvalidArgumentError(err);
+      if (
+        (noRetryOnQuota && isQuotaError) ||
+        (!shouldFallbackModel(err) && !canFallbackOnToolsError)
+      ) {
         throw err;
+      }
+    }
+  }
+
+  if (sawTransientBusy && !noRetryOnQuota) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    for (const model of uniqueCandidates.slice(0, 3)) {
+      try {
+        return await attemptModel(model);
+      } catch (err) {
+        lastError = err;
       }
     }
   }

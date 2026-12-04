@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
     const resolvedBoard =
       typeof body.examFocus === "string" && body.examFocus.trim()
         ? body.examFocus.trim()
-        : typeof body.board === "string"
+        : typeof body.board === "string" && body.board.trim()
           ? body.board.trim()
           : "";
     const resolvedGrade =
@@ -138,17 +138,16 @@ export async function POST(request: NextRequest) {
     }
 
     const name = typeof body.name === "string" ? body.name.trim() : "";
-    const board = resolvedBoard;
+    const board = resolvedBoard || "General";
     const grade = resolvedGrade;
     const mode: AccessibilityMode = isValidMode(body.accessibility_mode)
       ? body.accessibility_mode
       : "standard";
 
-    if (!name || !board || !grade) {
+    if (!name || !grade) {
       return NextResponse.json(
         {
-          error:
-            "name, studyLevel (grade), and examFocus (board) are required to create a learner profile.",
+          error: "name and studyLevel (grade) are required to create a learner profile.",
         },
         { status: 400 }
       );

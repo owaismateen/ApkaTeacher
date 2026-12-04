@@ -206,3 +206,56 @@ export function createSampleTextbookImage(preset: SamplePresetKey): string {
 
   return canvas.toDataURL("image/jpeg", 0.75);
 }
+
+export type SampleMistakeKey = "math_mistake" | "code_mistake";
+
+export interface SampleMistakePreset {
+  key: SampleMistakeKey;
+  label: string;
+  subject: string;
+  topicTitle: string;
+  problemStatement: string;
+  solutionText: string;
+}
+
+export const SAMPLE_MISTAKE_PRESETS: Record<
+  SampleMistakeKey,
+  SampleMistakePreset
+> = {
+  math_mistake: {
+    key: "math_mistake",
+    label: "Sample Math Mistake (Derivative & Quadratic)",
+    subject: "Mathematics",
+    topicTitle: "Chain Rule & Quadratic Formula",
+    problemStatement:
+      "Find the derivative of f(x) = (3x^2 - 5)^4, and solve 2x^2 - 5x - 3 = 0 using the quadratic formula.",
+    solutionText: `Part A: Find f'(x) for f(x) = (3x^2 - 5)^4
+Step 1: Apply power rule: f'(x) = 4(3x^2 - 5)^3
+Step 2: Expand outer factor: f'(x) = 4(3x^2 - 5)^3
+
+Part B: Solve 2x^2 - 5x - 3 = 0
+Step 1: a = 2, b = -5, c = -3
+Step 2: x = (-5 +/- sqrt((-5)^2 - 4(2)(-3))) / (2 * 2)
+Step 3: x = (-5 +/- sqrt(25 - 24)) / 4
+Step 4: x = (-5 +/- 1) / 4 => x = -1 or x = -1.5`,
+  },
+  code_mistake: {
+    key: "code_mistake",
+    label: "Sample Code Mistake (C++ Binary Search)",
+    subject: "Computer Science",
+    topicTitle: "Binary Search Off-by-One Bug",
+    problemStatement:
+      "Write a C++ binary search function that returns the index of target in a sorted array arr, or -1 if not present.",
+    solutionText: `int binarySearch(vector<int>& arr, int target) {
+  int low = 0;
+  int high = arr.size();
+  while (low < high) {
+    int mid = (low + high) / 2;
+    if (arr[mid] == target) return mid;
+    else if (arr[mid] < target) low = mid;
+    else high = mid - 1;
+  }
+  return -1;
+}`,
+  },
+};

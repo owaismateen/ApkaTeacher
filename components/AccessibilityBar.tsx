@@ -82,7 +82,7 @@ export function AccessibilityBar() {
                   style={{ color: "var(--app-muted)" }}
                 >
                   {student
-                    ? `${student.name} • ${formatStudyLevelLabel(student.grade)} • ${student.board}`
+                    ? `${student.name} • ${formatStudyLevelLabel(student.grade)}`
                     : "Urdu Voice & Vision AI Study Tutor"}
                 </p>
               </div>
@@ -112,8 +112,8 @@ export function AccessibilityBar() {
                 <button
                   type="button"
                   onClick={() => setIsProfileModalOpen(true)}
-                  title="Edit Study Level, Focus or Switch Profile"
-                  aria-label="Edit Study Level, Focus or Switch Profile"
+                  title="Edit Study Level or Switch Profile"
+                  aria-label="Edit Study Level or Switch Profile"
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
                     isLowVision ? "border-2 border-[#FACC15] min-h-[44px]" : "border"
                   }`}

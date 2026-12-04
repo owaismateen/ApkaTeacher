@@ -9,15 +9,38 @@ import {
   isSupabaseConfigured,
   upsertMasteryRecord,
 } from "@/lib/supabase";
-import type { MasteryRecord, VivaAgentResponse, VivaHistoryItem } from "@/types";
+import type {
+  MasteryRecord,
+  TeacherEmotion,
+  VivaAgentResponse,
+  VivaHistoryItem,
+} from "@/types";
+
+export const maxDuration = 60;
 
 interface VivaModelJson {
   transcript?: string;
   replyUrdu: string;
   replyRomanUrdu?: string;
   replyEnglish: string;
+  emotion?: string;
   questionNumber?: number;
   isRoundComplete?: boolean;
+}
+
+const VALID_EMOTIONS: TeacherEmotion[] = [
+  "encouraging",
+  "excited",
+  "empathetic",
+  "curious",
+  "calm",
+];
+
+function normalizeEmotion(raw: unknown): TeacherEmotion {
+  if (typeof raw === "string" && VALID_EMOTIONS.includes(raw as TeacherEmotion)) {
+    return raw as TeacherEmotion;
+  }
+  return "encouraging";
 }
 
 const updateMasteryDeclaration: FunctionDeclaration = {
@@ -107,8 +130,14 @@ export async function POST(request: NextRequest) {
     const topicTitle = typeof body.topicTitle === "string" ? body.topicTitle.trim() : "";
     const topicContext =
       typeof body.topicContext === "string" ? body.topicContext.trim() : "";
-    const board = typeof body.board === "string" ? body.board.trim() : "Pakistani Board";
-    const grade = typeof body.grade === "string" ? body.grade.trim() : "10";
+    const board =
+      typeof body.board === "string" && body.board.trim()
+        ? body.board.trim()
+        : "General";
+    const grade =
+      typeof body.grade === "string" && body.grade.trim()
+        ? body.grade.trim()
+        : "University (BS / MS)";
     const history = Array.isArray(body.conversationHistory)
       ? body.conversationHistory
       : [];
@@ -142,17 +171,19 @@ Topic reference context:
 ${topicContext || `${subject} - ${topicTitle}`}
 
 Rules:
-1. Always address the student warmly by their name "${studentName}" in Urdu (e.g., "السلام علیکم ${studentName}!", "شاباش ${studentName}!", "${studentName}، بتائیے...") using natural male teacher tone.
+1. Always address the student warmly by their name "${studentName}" in Urdu (e.g., "السلام علیکم ${studentName}!", "ارے واہ ${studentName}، زبردست!", "کوئی بات نہیں ${studentName}، آرام سے سمجھتے ہیں...") using natural male teacher warmth and conversational Pakistani expressions.
 2. Listen to ${studentName}'s spoken Urdu, Roman Urdu, or English audio (or text). If audio is provided, transcribe accurately what ${studentName} said into "transcript".
 3. Evaluate conceptual accuracy concisely. Clarify mistakes gently in simple conversational Urdu and ask the next targeted viva question (max 3-4 questions per round).
 4. Whenever ${studentName} demonstrates mastery OR reveals a weak concept, call update_mastery_tracker with subject="${subject}" and topic_name="${topicTitle}".
-5. Keep "replyUrdu" concise (1 to 3 short sentences) so voice synthesis is fast and natural.
-6. ALWAYS return ONLY valid JSON in this exact format:
+5. Keep "replyUrdu" crisp and natural (2 to 3 short conversational Urdu sentences) so Gemini generation and TTS audio start quickly.
+6. Set "emotion" accurately based on the moment: "excited" for strong correct answers/praise, "empathetic" when gently correcting a mistake or confusion, "curious" when asking a probing question, "encouraging" for warm guidance, or "calm" for steady wrap-up.
+7. ALWAYS return ONLY valid JSON in this exact format:
 {
   "transcript": "Exact words the student spoke or wrote (empty string if starting round)",
   "replyUrdu": "Warm Urdu feedback addressing ${studentName} by name and next question in Urdu script",
   "replyRomanUrdu": "Matching Roman Urdu",
   "replyEnglish": "English translation/summary of your feedback and question",
+  "emotion": "encouraging",
   "questionNumber": 1,
   "isRoundComplete": false
 }`;
@@ -297,6 +328,7 @@ Rules:
       replyUrdu: parsed.replyUrdu,
       replyRomanUrdu: parsed.replyRomanUrdu ?? parsed.replyUrdu,
       replyEnglish: parsed.replyEnglish,
+      emotion: normalizeEmotion(parsed.emotion),
       questionNumber:
         typeof parsed.questionNumber === "number"
           ? parsed.questionNumber

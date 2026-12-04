@@ -12,7 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { useAccessibility } from "@/components/AccessibilityProvider";
-import type { ExamFocus, StudentProfile, StudyLevel } from "@/types";
+import type { StudentProfile, StudyLevel } from "@/types";
 
 export const STUDY_LEVEL_OPTIONS: StudyLevel[] = [
   "University (BS / MS)",
@@ -20,14 +20,6 @@ export const STUDY_LEVEL_OPTIONS: StudyLevel[] = [
   "School / Matric (Class 9-10)",
   "Entry Tests (MDCAT / ECAT / NET / CSS / IELTS)",
   "Self-Study / Independent Learner",
-];
-
-export const EXAM_FOCUS_OPTIONS: ExamFocus[] = [
-  "Concept Mastery and Deep Understanding",
-  "University Exams and Assignments",
-  "Entry Test Prep (MCQs and Speed Concepts)",
-  "Pakistani Boards (BISE / FBISE)",
-  "O / A Levels",
 ];
 
 interface OnboardingCardProps {
@@ -50,11 +42,6 @@ export function OnboardingCard({
       ? editingStudent.grade
       : editingStudent?.grade || "University (BS / MS)"
   );
-  const [examFocus, setExamFocus] = useState<string>(
-    editingStudent?.board && EXAM_FOCUS_OPTIONS.includes(editingStudent.board as ExamFocus)
-      ? editingStudent.board
-      : editingStudent?.board || "Concept Mastery and Deep Understanding"
-  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,12 +53,6 @@ export function OnboardingCard({
   )
     ? STUDY_LEVEL_OPTIONS
     : [studyLevel, ...STUDY_LEVEL_OPTIONS];
-
-  const resolvedFocusOptions = EXAM_FOCUS_OPTIONS.includes(
-    examFocus as ExamFocus
-  )
-    ? EXAM_FOCUS_OPTIONS
-    : [examFocus, ...EXAM_FOCUS_OPTIONS];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,9 +73,9 @@ export function OnboardingCard({
           ...(isEditing && editingStudent ? { id: editingStudent.id } : {}),
           name: trimmedName,
           studyLevel,
-          examFocus,
+          examFocus: "General",
           grade: studyLevel,
-          board: examFocus,
+          board: "General",
           accessibility_mode: mode,
         }),
       });
@@ -111,7 +92,7 @@ export function OnboardingCard({
       setStudent(data.student);
       announce(
         isEditing
-          ? `Updated profile for ${data.student.name}: ${studyLevel}, ${examFocus}.`
+          ? `Updated profile for ${data.student.name}: ${studyLevel}.`
           : `Welcome ${data.student.name}. Ready for ${studyLevel}.`
       );
       if (isVoice) {
@@ -177,7 +158,7 @@ export function OnboardingCard({
               </span>
               <h1 className="mt-1.5 text-xl font-bold tracking-tight sm:text-2xl">
                 {isEditing
-                  ? "Edit Study Level & Focus"
+                  ? "Edit Profile & Study Level"
                   : "Assalam-o-Alaikum! Let's personalize Aapka Teacher"}
               </h1>
               <p
@@ -185,7 +166,7 @@ export function OnboardingCard({
                 style={{ color: "var(--app-muted)" }}
               >
                 {isEditing
-                  ? "Adjust your study level or learning goal anytime without losing your progress."
+                  ? "Adjust your name or study level anytime without losing your progress."
                   : "Built for School, College, University (BS/MS), Entry Tests, and Self-Learners — with natural Urdu voice & instant concept mastery."}
               </p>
             </div>
@@ -258,42 +239,6 @@ export function OnboardingCard({
                 }}
               >
                 {resolvedLevelOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2"
-                style={{ color: "var(--app-muted)" }}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label
-              htmlFor="learner-exam-focus"
-              className="mb-1.5 block text-sm font-semibold"
-            >
-              Learning or Exam Focus
-            </label>
-            <div className="relative">
-              <select
-                id="learner-exam-focus"
-                value={examFocus}
-                onChange={(e) => setExamFocus(e.target.value)}
-                className={`w-full appearance-none rounded-xl px-4 py-3 pr-10 text-sm font-medium outline-none transition sm:text-base ${
-                  isLowVision
-                    ? "border-2 border-[#FACC15] min-h-[56px] text-xl"
-                    : "border"
-                }`}
-                style={{
-                  backgroundColor: "var(--app-card-elevated)",
-                  borderColor: "var(--app-border)",
-                  color: "var(--app-text)",
-                }}
-              >
-                {resolvedFocusOptions.map((option) => (
                   <option key={option} value={option}>
                     {option}
                   </option>
