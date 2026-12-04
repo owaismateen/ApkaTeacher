@@ -1,22 +1,13 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Poppins } from "next/font/google";
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/500.css";
+import "@fontsource/inter/600.css";
+import "@fontsource/poppins/500.css";
+import "@fontsource/poppins/600.css";
+import "@fontsource/poppins/700.css";
 import "./globals.css";
 import { AccessibilityProvider } from "@/components/AccessibilityProvider";
 import { InstallAppPopup } from "@/components/ui/InstallAppPopup";
-
-const inter = Inter({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-inter",
-  display: "swap",
-});
-
-const poppins = Poppins({
-  subsets: ["latin"],
-  weight: ["500", "600", "700"],
-  variable: "--font-poppins",
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   title: "Aapka Teacher — Urdu Voice & Vision AI Study Tutor",
@@ -50,7 +41,6 @@ export default function RootLayout({
     <html
       lang="en"
       data-a11y-mode="standard"
-      className={`${inter.variable} ${poppins.variable}`}
       suppressHydrationWarning
     >
       <body className="antialiased" suppressHydrationWarning>

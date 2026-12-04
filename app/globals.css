@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
 :root {
+  --font-inter: "Inter";
+  --font-poppins: "Poppins";
   --app-bg: #101010;
   --app-card: #161616;
   --app-card-elevated: #1a1a1a;
