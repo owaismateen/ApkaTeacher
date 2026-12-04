@@ -8,34 +8,17 @@ export const GEMINI_MODEL = "gemini-2.5-flash";
 
 const STANDARD_FALLBACK_MODELS = [
   "gemini-2.5-flash",
-  "gemini-3-flash-preview",
-  "gemini-3.5-flash-lite",
-  "gemini-3.1-flash-lite-preview",
+  "gemini-2.5-flash-lite",
   "gemini-flash-latest",
-  "gemini-3.7-flash",
-  "gemini-3.8-flash",
-  "gemini-3.6-flash",
-  "gemini-3.5-flash",
-  "gemini-3.1-flash-lite",
-  "gemini-flash-lite-latest",
 ];
 
 const FAST_FALLBACK_MODELS = [
   "gemini-2.5-flash",
-  "gemini-3-flash-preview",
-  "gemini-3.5-flash-lite",
-  "gemini-3.1-flash-lite-preview",
-  "gemini-3.1-flash-lite",
-  "gemini-flash-lite-latest",
+  "gemini-2.5-flash-lite",
   "gemini-flash-latest",
-  "gemini-3.7-flash",
-  "gemini-3.8-flash",
-  "gemini-3.6-flash",
-  "gemini-3.5-flash",
 ];
 
 const thinkingUnsupportedModels = new Set<string>([
-  "gemini-3.5-flash-lite",
   "gemini-flash-lite-latest",
   "gemini-flash-latest",
 ]);
@@ -75,6 +58,7 @@ function shouldFallbackModel(error: unknown): boolean {
     message.includes("UNAVAILABLE") ||
     message.includes("429") ||
     message.includes("RESOURCE_EXHAUSTED") ||
+    message.includes("GEMINI_TIMEOUT") ||
     message.includes("fetch failed") ||
     message.includes("ECONNRESET") ||
     message.includes("ETIMEDOUT")
@@ -101,10 +85,17 @@ export async function generateContentResilient(
     model?: string;
     preferFast?: boolean;
     noRetryOnQuota?: boolean;
+    timeoutMs?: number;
   }
 ): Promise<GenerateContentResponse> {
   const ai = getGeminiClient();
-  const { model: explicitModel, preferFast, noRetryOnQuota, ...rest } = params;
+  const {
+    model: explicitModel,
+    preferFast,
+    noRetryOnQuota,
+    timeoutMs = 18000,
+    ...rest
+  } = params;
 
   const baseList = preferFast ? FAST_FALLBACK_MODELS : STANDARD_FALLBACK_MODELS;
   const cached = preferFast ? cachedFastModel : cachedStandardModel;
@@ -123,14 +114,30 @@ export async function generateContentResilient(
   );
   const candidates = [...healthyCandidates, ...busyCandidates];
 
+  const runWithTimeout = (
+    fn: () => Promise<GenerateContentResponse>
+  ): Promise<GenerateContentResponse> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("GEMINI_TIMEOUT")), timeoutMs);
+    });
+    return Promise.race([fn(), timeout]).finally(() => {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    });
+  };
+
   const attemptModel = async (model: string): Promise<GenerateContentResponse> => {
     const preparedConfig = buildConfigForModel(rest.config, model);
     try {
-      const response = await ai.models.generateContent({
-        ...rest,
-        config: preparedConfig,
-        model,
-      });
+      const response = await runWithTimeout(() =>
+        ai.models.generateContent({
+          ...rest,
+          config: preparedConfig,
+          model,
+        })
+      );
       modelBusyUntil.delete(model);
       if (preferFast) {
         cachedFastModel = model;
@@ -144,11 +151,13 @@ export async function generateContentResilient(
         isInvalidArgumentError(firstErr)
       ) {
         thinkingUnsupportedModels.add(model);
-        const retryResponse = await ai.models.generateContent({
-          ...rest,
-          config: buildConfigForModel(rest.config, model, true),
-          model,
-        });
+        const retryResponse = await runWithTimeout(() =>
+          ai.models.generateContent({
+            ...rest,
+            config: buildConfigForModel(rest.config, model, true),
+            model,
+          })
+        );
         modelBusyUntil.delete(model);
         if (preferFast) {
           cachedFastModel = model;
@@ -162,7 +171,6 @@ export async function generateContentResilient(
   };
 
   let lastError: unknown;
-  let sawTransientBusy = false;
 
   for (const model of candidates) {
     try {
@@ -178,11 +186,11 @@ export async function generateContentResilient(
       const isBusyError =
         msg.includes("503") ||
         msg.includes("UNAVAILABLE") ||
+        msg.includes("GEMINI_TIMEOUT") ||
         msg.includes("fetch failed") ||
         msg.includes("ECONNRESET") ||
         msg.includes("ETIMEDOUT");
       if (isBusyError) {
-        sawTransientBusy = true;
         modelBusyUntil.set(model, Date.now() + 45_000);
       }
       const isQuotaError = msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED");
@@ -193,17 +201,6 @@ export async function generateContentResilient(
         (!shouldFallbackModel(err) && !canFallbackOnToolsError)
       ) {
         throw err;
-      }
-    }
-  }
-
-  if (sawTransientBusy && !noRetryOnQuota) {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    for (const model of uniqueCandidates.slice(0, 3)) {
-      try {
-        return await attemptModel(model);
-      } catch (err) {
-        lastError = err;
       }
     }
   }

@@ -430,6 +430,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const requestStartedAt = Date.now();
+
     if (!isSupabaseConfigured()) {
       return NextResponse.json(
         { error: "Supabase is not configured on the server." },
@@ -552,15 +554,15 @@ ${pedagogyGuidance}
 ${deepChapterInstructions}
 ${sourceTagInstruction}
 
-Analyze the attached ${isPdf ? "PDF document" : "study image"} concisely and return JSON:
+Analyze the attached ${isPdf ? "PDF document" : "study image"}${sampleTopic ? ` (${sampleTopic})` : ""} concisely and return JSON:
 1) subject & topic_title.
-2) explanation_urdu: 3-4 crisp TTS-friendly Urdu script sentences.
-3) explanation_urdu_chunks: 3-4 short Urdu sentences.
+2) explanation_urdu: 2-3 crisp Urdu script sentences.
+3) explanation_urdu_chunks: 2-3 short Urdu sentences.
 4) explanation_roman_urdu: Matching Roman Urdu.
 5) explanation_english: Concise English summary for ${studyLevel}.
-6) key_terms: 4-5 key terms/formulas.
-7) diagram_breakdown: 2-4 concepts with label, roleUrdu, roleEnglish.
-8) board_questions: Tailored practice questions.`
+6) key_terms: 3-4 key terms/formulas.
+7) diagram_breakdown: 2-3 concepts with label, roleUrdu, roleEnglish.
+8) board_questions: 2-3 tailored practice questions.`
       : extractedText
         ? `Teach ${studyLevel} (${examFocus}). ${greetingContext}
 ${pedagogyGuidance}
@@ -736,13 +738,14 @@ Return ONLY valid JSON:
 
       try {
         const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("SEARCH_TIMEOUT")), 4000)
+          setTimeout(() => reject(new Error("SEARCH_TIMEOUT")), 2500)
         );
         const step2Response = await Promise.race([
           generateContentResilient({
             model: "gemini-2.5-flash",
             preferFast: true,
             noRetryOnQuota: true,
+            timeoutMs: 2500,
             contents: step2Prompt,
             config: {
               thinkingConfig: { thinkingBudget: 0 },
@@ -890,10 +893,11 @@ Return ONLY valid JSON:
     const step1Promise = generateContentResilient({
       model: "gemini-2.5-flash",
       preferFast: true,
+      timeoutMs: 22000,
       contents: step1Contents,
       config: {
         thinkingConfig: { thinkingBudget: 0 },
-        maxOutputTokens: isLengthyChapter ? 4096 : 2048,
+        maxOutputTokens: isLengthyChapter ? 3072 : 1400,
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
@@ -925,10 +929,20 @@ Return ONLY valid JSON:
         ? parallelSearchOutcome.value
         : null;
 
-    if (!searchData) {
+    if (!searchData && Date.now() - requestStartedAt < 10000) {
       searchData = await runGroundedSearch(
         `${extracted.subject} ${extracted.topic_title}`.trim()
       );
+    } else if (!searchData) {
+      searchData = {
+        foundCitations: [],
+        foundUrls: new Set<string>(),
+        bundle: {
+          study_websites: [],
+          community_discussions: [],
+          youtube_videos: [],
+        },
+      };
     }
 
     const citations = searchData.foundCitations;

@@ -4,12 +4,14 @@ interface BrandLogoProps {
   size?: "sm" | "md" | "lg";
   subtitle?: string;
   className?: string;
+  href?: string;
 }
 
 export function BrandLogo({
   size = "md",
   subtitle,
   className = "",
+  href = "https://aapka-teacher.vercel.app/",
 }: BrandLogoProps) {
   const boxSize =
     size === "sm"
@@ -30,8 +32,8 @@ export function BrandLogo({
         ? "text-2xl"
         : "text-lg sm:text-xl";
 
-  return (
-    <div className={`inline-flex items-center gap-2.5 ${className}`}>
+  const content = (
+    <>
       <div
         className={`flex shrink-0 items-center justify-center rounded-[14px] border-2 border-[#363636] bg-[#1A1A1A] ${boxSize}`}
       >
@@ -80,6 +82,23 @@ export function BrandLogo({
           </span>
         )}
       </div>
+    </>
+  );
+
+  if (href) {
+    return (
+      <a
+        href={href}
+        className={`inline-flex items-center gap-2.5 ${className}`}
+      >
+        {content}
+      </a>
+    );
+  }
+
+  return (
+    <div className={`inline-flex items-center gap-2.5 ${className}`}>
+      {content}
     </div>
   );
 }

@@ -75,9 +75,7 @@ export function AuthCard({ initialMode = "login" }: AuthCardProps) {
   return (
     <div className="w-full max-w-[440px] rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 sm:p-8">
       <div className="mb-6 flex flex-col items-center text-center">
-        <Link href="/" className="mb-3">
-          <BrandLogo size="md" />
-        </Link>
+        <BrandLogo size="md" className="mb-3" />
         <p className="text-sm text-[#A0A0A0]">
           {isRecoveryMode
             ? "Reset your password to regain access to your account."

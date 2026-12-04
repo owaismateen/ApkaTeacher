@@ -427,10 +427,14 @@ export function ScanLearnTab({
       setIsScanning(true);
       announce("Analyzing study material and preparing personalized Urdu summary.");
 
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 45000);
+
       try {
         const res = await fetch("/api/scan-lesson", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
           body: JSON.stringify({
             studentId: student.id,
             studentName: student.name,
@@ -471,11 +475,17 @@ export function ScanLearnTab({
           void speakText(data.explanationUrdu, "ur", { emotion: "calm" });
         }
       } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : "Failed to scan lesson.";
+        const isAbort =
+          err instanceof Error && err.name === "AbortError";
+        const msg = isAbort
+          ? "Analysis took too long and timed out. Please try again with a clearer or smaller image."
+          : err instanceof Error
+            ? err.message
+            : "Failed to scan lesson.";
         setScanError(msg);
         announce(`Error: ${msg}`);
       } finally {
+        window.clearTimeout(timeoutId);
         setIsScanning(false);
         setParsingStatus(null);
       }
@@ -504,10 +514,14 @@ export function ScanLearnTab({
       setRevealedSteps({});
       announce("Checking your solution step by step for mistakes.");
 
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 45000);
+
       try {
         const res = await fetch("/api/check-work", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
           body: JSON.stringify({
             studentId: student.id,
             studentName: student.name,
@@ -539,11 +553,17 @@ export function ScanLearnTab({
           });
         }
       } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : "Failed to check work.";
+        const isAbort =
+          err instanceof Error && err.name === "AbortError";
+        const msg = isAbort
+          ? "Work check timed out. Please try again with a clearer or smaller image."
+          : err instanceof Error
+            ? err.message
+            : "Failed to check work.";
         setScanError(msg);
         announce(`Error: ${msg}`);
       } finally {
+        window.clearTimeout(timeoutId);
         setIsScanning(false);
         setParsingStatus(null);
       }
@@ -713,6 +733,7 @@ export function ScanLearnTab({
       void runScan({
         imageBase64: generatedImage,
         mimeType: "image/jpeg",
+        sampleTopic: preset.sampleTopic,
       });
     } else {
       setSelectedFile(null);
