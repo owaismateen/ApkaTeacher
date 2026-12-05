@@ -187,27 +187,34 @@ async function synthesizeWithGeminiTts(
   }
 
   for (const model of GEMINI_TTS_MODELS) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: cleanText,
-        config: {
-          responseModalities: ["AUDIO"],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: {
-                voiceName: "Charon",
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("TTS_TIMEOUT")), 8000);
+      });
+      const response = await Promise.race([
+        ai.models.generateContent({
+          model,
+          contents: cleanText,
+          config: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName: "Charon",
+                },
               },
             },
           },
-        },
-      });
+        }),
+        timeout,
+      ]);
 
       const part = response.candidates?.[0]?.content?.parts?.find(
         (p) => p.inlineData?.data
       );
       const inlineData = part?.inlineData;
-      if (!inlineData?.data) {
+      if (!inlineData?.data || !inlineData.data.trim()) {
         continue;
       }
 
@@ -230,6 +237,10 @@ async function synthesizeWithGeminiTts(
       };
     } catch {
       continue;
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
     }
   }
 
@@ -298,7 +309,7 @@ export async function POST(request: NextRequest) {
         cloudTtsCooldownUntil = Date.now() + 10 * 60 * 1000;
       }
 
-      if (cloudResult.audioContent) {
+      if (cloudResult.audioContent && cloudResult.audioContent.trim()) {
         return NextResponse.json({
           fallback: false,
           audioBase64: cloudResult.audioContent,
@@ -314,7 +325,7 @@ export async function POST(request: NextRequest) {
       emotion,
       speedMultiplier
     );
-    if (geminiAudio) {
+    if (geminiAudio && geminiAudio.audioBase64.trim()) {
       return NextResponse.json({
         fallback: false,
         audioBase64: geminiAudio.audioBase64,

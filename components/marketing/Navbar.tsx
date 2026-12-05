@@ -19,7 +19,7 @@ export function Navbar() {
   };
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b-2 border-[#363636] bg-[#101010]">
+    <header className="sticky top-0 z-50 w-full border-b border-[#363636] bg-[#101010]">
       <div className="mx-auto flex h-20 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
         <BrandLogo size="sm" className="shrink-0" />
 

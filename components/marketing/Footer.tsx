@@ -9,8 +9,8 @@ export function Footer() {
   const isLoggedIn = useIsLoggedIn();
   return (
     <footer className="w-full border-t-2 border-[#363636] bg-[#101010] py-10">
-      <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-6 px-4 text-center sm:px-6 md:flex-row md:text-left">
-        <div className="flex flex-col items-center gap-1.5 md:items-start">
+      <div className="mx-auto flex max-w-6xl flex-col items-center gap-6 px-4 text-center sm:px-6 md:flex-row md:items-center md:justify-between md:text-left">
+        <div className="flex min-w-0 flex-col items-center gap-1.5 md:items-start">
           <BrandLogo
             size="sm"
             subtitle="Your Bilingual Urdu & English AI Study Partner."
@@ -28,7 +28,7 @@ export function Footer() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-6 text-xs font-medium text-[#A0A0A0]">
+        <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-xs font-medium text-[#A0A0A0]">
           <a href="#features" className="whitespace-nowrap transition-colors hover:text-white">
             Features
           </a>

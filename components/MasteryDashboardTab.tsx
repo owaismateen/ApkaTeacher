@@ -246,12 +246,17 @@ export function MasteryDashboardTab({
 
   if (showCheatSheet && data) {
     return (
-      <div className="space-y-4 text-white">
+      <div className="space-y-4" style={{ color: "var(--app-text)" }}>
         <div className="no-print flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setShowCheatSheet(false)}
-            className="inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#363636] bg-[#161616] px-4 py-2.5 font-heading text-sm font-semibold text-white transition hover:border-[#FFAE00]"
+            className="inline-flex h-10 items-center gap-1.5 rounded-[25px] border-2 px-4 font-heading text-sm font-semibold transition hover:border-[#FFAE00]"
+            style={{
+              backgroundColor: "var(--app-card-elevated)",
+              borderColor: "var(--app-border)",
+              color: "var(--app-text)",
+            }}
           >
             <X className="h-4 w-4" strokeWidth={2} />
             <span>Back to Dashboard</span>
@@ -260,7 +265,7 @@ export function MasteryDashboardTab({
           <button
             type="button"
             onClick={() => exportMasteryCheatSheetPdf(data, student)}
-            className="inline-flex items-center gap-2 rounded-[25px] border-2 border-[#363636] bg-[#FFAE00] px-5 py-2.5 font-heading text-sm font-bold text-[#101010] transition hover:bg-[#FF8000]"
+            className="inline-flex h-10 items-center gap-2 rounded-[25px] border-2 border-[#FFAE00] bg-[#FFAE00] px-5 font-heading text-sm font-bold text-[#101010] transition hover:bg-[#FF8000]"
           >
             <Download className="h-4 w-4" strokeWidth={2} />
             <span>Download A4 PDF Cheat Sheet</span>
@@ -268,13 +273,17 @@ export function MasteryDashboardTab({
         </div>
 
         <article
-          className="print-card rounded-[25px] border-2 border-[#363636] bg-[#161616] p-5 sm:p-7"
+          className="print-card rounded-[25px] border-2 p-5 sm:p-7"
+          style={{
+            backgroundColor: "var(--app-card)",
+            borderColor: "var(--app-border)",
+          }}
         >
-          <div className="border-b-2 border-[#363636] pb-4">
-            <h2 className="font-heading text-xl font-bold text-white sm:text-2xl">
+          <div className="border-b-2 pb-4" style={{ borderColor: "var(--app-border)" }}>
+            <h2 className="font-heading text-xl font-bold sm:text-2xl" style={{ color: "var(--app-text)" }}>
               Aapka Teacher — Exam Revision Cheat Sheet
             </h2>
-            <p className="mt-1 text-sm text-white/80">
+            <p className="mt-1 text-sm" style={{ color: "var(--app-muted)" }}>
               Learner: {student?.name}
               {student?.grade && student.grade !== "General"
                 ? ` • ${formatStudyLevelLabel(student.grade)}`
@@ -288,7 +297,7 @@ export function MasteryDashboardTab({
 
           <div className="mt-5 space-y-5">
             {data.mastery.length === 0 && data.sessions.length === 0 ? (
-              <p className="text-sm text-white/70">
+              <p className="text-sm" style={{ color: "var(--app-muted)" }}>
                 Scan a page, upload PDF slides, or complete an Urdu viva round
                 to populate your study cheat sheet.
               </p>
@@ -297,21 +306,25 @@ export function MasteryDashboardTab({
                 {data.mastery.map((item) => (
                   <div
                     key={item.id}
-                    className="print-card rounded-[25px] border-2 border-[#363636] bg-[#1A1A1A] p-4"
+                    className="print-card rounded-[25px] border-2 p-4"
+                    style={{
+                      backgroundColor: "var(--app-card-elevated)",
+                      borderColor: "var(--app-border)",
+                    }}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-heading font-bold text-white">
+                      <h3 className="font-heading font-bold" style={{ color: "var(--app-text)" }}>
                         [{item.subject}] {item.topic_name}
                       </h3>
-                      <span className="rounded-[25px] border-2 border-[#363636] bg-[#FFAE00] px-2.5 py-0.5 text-xs font-bold text-[#101010]">
+                      <span className="rounded-[25px] bg-[#FFAE00] px-2.5 py-0.5 text-xs font-bold text-[#101010]">
                         Mastery: {item.mastery_score}%
                       </span>
                     </div>
                     {item.revision_notes && (
-                      <p className="mt-1.5 text-sm text-white">{item.revision_notes}</p>
+                      <p className="mt-1.5 text-sm" style={{ color: "var(--app-text)" }}>{item.revision_notes}</p>
                     )}
                     {item.weak_concepts.length > 0 && (
-                      <p className="mt-1.5 text-xs font-semibold text-[#FFAE00]">
+                      <p className="mt-1.5 text-xs font-semibold text-[#FF8000]">
                         Revise Carefully: {item.weak_concepts.join(" • ")}
                       </p>
                     )}
@@ -321,15 +334,19 @@ export function MasteryDashboardTab({
                 {data.sessions.slice(0, 5).map((session) => (
                   <div
                     key={session.id}
-                    className="print-card rounded-[25px] border-2 border-[#363636] bg-[#1A1A1A] p-4"
+                    className="print-card rounded-[25px] border-2 p-4"
+                    style={{
+                      backgroundColor: "var(--app-card-elevated)",
+                      borderColor: "var(--app-border)",
+                    }}
                   >
-                    <h4 className="font-heading font-bold text-white">
+                    <h4 className="font-heading font-bold" style={{ color: "var(--app-text)" }}>
                       {session.subject}: {session.topic_title}
                     </h4>
-                    <p dir="rtl" className="urdu-text mt-2 text-right text-sm text-white">
+                    <p dir="rtl" className="urdu-text mt-2 text-right text-sm" style={{ color: "var(--app-text)" }}>
                       {session.explanation_urdu}
                     </p>
-                    <p className="mt-2 text-xs text-white/90 sm:text-sm">
+                    <p className="mt-2 text-xs sm:text-sm" style={{ color: "var(--app-muted)" }}>
                       {session.explanation_english}
                     </p>
                   </div>
@@ -450,10 +467,10 @@ export function MasteryDashboardTab({
                   : "Exam Readiness"}
               </span>
             </div>
-            <h2 className="mt-1 font-heading text-2xl font-bold text-white sm:text-3xl">
+            <h2 className="mt-1 font-heading text-2xl font-bold sm:text-3xl" style={{ color: "var(--app-text)" }}>
               {readiness}% Exam Readiness
             </h2>
-            <p className="mt-1 text-sm text-white/80">
+            <p className="mt-1 text-sm" style={{ color: "var(--app-muted)" }}>
               {data?.mastery.length ?? 0} topics tracked •{" "}
               {data?.sessions.length ?? 0} study scans saved
             </p>
@@ -463,7 +480,11 @@ export function MasteryDashboardTab({
             <button
               type="button"
               onClick={() => void fetchDashboard()}
-              className="inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#363636] bg-[#1A1A1A] px-3 py-2.5 font-heading text-xs font-semibold text-white transition hover:border-[#FFAE00] sm:text-sm"
+              className={`inline-flex h-10 items-center gap-1.5 rounded-[25px] border-2 px-4 font-heading text-xs font-semibold transition hover:border-[#FFAE00] sm:text-sm ${
+                mode === "dyslexia"
+                  ? "border-[#C9BFA6] bg-[#F2EAD7] text-[#1A1A1A] hover:bg-[#E6DBBE]"
+                  : "border-[#363636] bg-[#1A1A1A] text-white"
+              }`}
             >
               <RefreshCw className="h-4 w-4" strokeWidth={2} />
               <span>Refresh</span>
@@ -472,7 +493,11 @@ export function MasteryDashboardTab({
             <button
               type="button"
               onClick={() => setShowCheatSheet(true)}
-              className="inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#363636] bg-[#1A1A1A] px-3 py-2.5 font-heading text-xs font-semibold text-white transition hover:border-[#FFAE00] sm:text-sm"
+              className={`inline-flex h-10 items-center gap-1.5 rounded-[25px] border-2 px-4 font-heading text-xs font-semibold transition hover:border-[#FFAE00] sm:text-sm ${
+                mode === "dyslexia"
+                  ? "border-[#C9BFA6] bg-[#F2EAD7] text-[#1A1A1A] hover:bg-[#E6DBBE]"
+                  : "border-[#363636] bg-[#1A1A1A] text-white"
+              }`}
             >
               <Printer className="h-4 w-4" strokeWidth={2} />
               <span>Preview Sheet</span>
@@ -481,7 +506,7 @@ export function MasteryDashboardTab({
             <button
               type="button"
               onClick={handlePrintCheatSheet}
-              className={`inline-flex items-center gap-2 rounded-[25px] border-2 border-[#363636] bg-[#FFAE00] px-4 py-2.5 font-heading text-xs font-bold text-[#101010] transition hover:bg-[#FF8000] sm:text-sm ${
+              className={`inline-flex h-10 items-center gap-2 rounded-[25px] border-2 border-[#FFAE00] bg-[#FFAE00] px-4 font-heading text-xs font-bold text-[#101010] transition hover:bg-[#FF8000] sm:text-sm ${
                 isLowVision || isVoice ? "min-h-[54px] text-base" : ""
               }`}
             >
@@ -553,10 +578,12 @@ export function MasteryDashboardTab({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <span className="font-heading text-xs font-bold uppercase text-[#FFAE00]">
+                    <span className="font-heading text-xs font-bold uppercase text-[#FF8000]">
                       {entry.subject} • {entry.score}% Mastery
                     </span>
-                    <h4 className="font-heading font-bold text-white">{entry.topicName}</h4>
+                    <h4 className="font-heading font-bold" style={{ color: "var(--app-text)" }}>
+                      {entry.topicName}
+                    </h4>
                   </div>
 
                   <button
@@ -568,7 +595,7 @@ export function MasteryDashboardTab({
                         entry.revisionNotes
                       )
                     }
-                    className="inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#363636] bg-[#FFAE00] px-3 py-2 font-heading text-xs font-bold text-[#101010] transition hover:bg-[#FF8000]"
+                    className="inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#FFAE00] bg-[#FFAE00] px-3 py-2 font-heading text-xs font-bold text-[#101010] transition hover:bg-[#FF8000]"
                   >
                     <Mic className="h-3.5 w-3.5" strokeWidth={2} />
                     <span>Practice Viva</span>
@@ -579,7 +606,11 @@ export function MasteryDashboardTab({
                   {entry.weakConcepts.map((wc) => (
                     <span
                       key={wc}
-                      className="rounded-[25px] border-2 border-[#363636] bg-[#101010] px-2.5 py-0.5 text-xs font-semibold text-white"
+                      className={`rounded-[25px] border-2 px-2.5 py-0.5 text-xs font-semibold ${
+                        mode === "dyslexia"
+                          ? "border-[#C9BFA6] bg-[#F2EAD7] text-[#1A1A1A]"
+                          : "border-[#363636] bg-[#101010] text-white"
+                      }`}
                     >
                       {wc}
                     </span>
@@ -587,7 +618,7 @@ export function MasteryDashboardTab({
                 </div>
 
                 {entry.revisionNotes && (
-                  <p className="mt-2 text-xs text-white/80 sm:text-sm">
+                  <p className="mt-2 text-xs sm:text-sm" style={{ color: "var(--app-muted)" }}>
                     {entry.revisionNotes}
                   </p>
                 )}
@@ -631,7 +662,7 @@ export function MasteryDashboardTab({
                     }}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-white">{rec.topic_name}</span>
+                      <span className="font-semibold" style={{ color: "var(--app-text)" }}>{rec.topic_name}</span>
                       <span
                         className="font-heading text-sm font-bold"
                         style={{
@@ -642,7 +673,13 @@ export function MasteryDashboardTab({
                       </span>
                     </div>
 
-                    <div className="mt-2 h-2 w-full overflow-hidden rounded-[25px] border border-[#363636] bg-[#101010]">
+                    <div
+                      className="mt-2 h-2 w-full overflow-hidden rounded-[25px] border"
+                      style={{
+                        backgroundColor: "var(--app-card)",
+                        borderColor: "var(--app-border)",
+                      }}
+                    >
                       <div
                         className="h-full rounded-[25px]"
                         style={{
@@ -654,7 +691,7 @@ export function MasteryDashboardTab({
                     </div>
 
                     {rec.revision_notes && (
-                      <p className="mt-2 text-xs text-white/80">
+                      <p className="mt-2 text-xs" style={{ color: "var(--app-muted)" }}>
                         {rec.revision_notes}
                       </p>
                     )}
@@ -699,8 +736,8 @@ export function MasteryDashboardTab({
                     <span className="font-heading text-xs font-bold uppercase text-[#FF8000]">
                       {session.subject}
                     </span>
-                    <p className="font-bold text-white">{session.topic_title}</p>
-                    <p className="text-xs text-white/70">
+                    <p className="font-bold" style={{ color: "var(--app-text)" }}>{session.topic_title}</p>
+                    <p className="text-xs" style={{ color: "var(--app-muted)" }}>
                       {new Date(session.created_at).toLocaleDateString()} •{" "}
                       {Array.isArray(session.board_questions)
                         ? session.board_questions.length
@@ -713,7 +750,11 @@ export function MasteryDashboardTab({
                     <button
                       type="button"
                       onClick={() => onOpenSession(lesson)}
-                      className="inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#363636] bg-[#101010] px-3 py-2 font-heading text-xs font-semibold text-white transition hover:border-[#FFAE00]"
+                      className={`inline-flex h-10 items-center gap-1.5 rounded-[25px] border-2 px-3.5 font-heading text-xs font-semibold transition hover:border-[#FFAE00] ${
+                        mode === "dyslexia"
+                          ? "border-[#C9BFA6] bg-[#F2EAD7] text-[#1A1A1A] hover:bg-[#E6DBBE]"
+                          : "border-[#363636] bg-[#101010] text-white"
+                      }`}
                     >
                       <BookOpen className="h-3.5 w-3.5" strokeWidth={2} />
                       <span>Review Lesson</span>
@@ -722,7 +763,7 @@ export function MasteryDashboardTab({
                     <button
                       type="button"
                       onClick={() => onStartVivaFromTopic(lesson)}
-                      className="inline-flex items-center gap-1.5 rounded-[25px] border-2 border-[#363636] bg-[#FFAE00] px-3 py-2 font-heading text-xs font-bold text-[#101010] transition hover:bg-[#FF8000]"
+                      className="inline-flex h-10 items-center gap-1.5 rounded-[25px] border-2 border-[#FFAE00] bg-[#FFAE00] px-3.5 font-heading text-xs font-bold text-[#101010] transition hover:bg-[#FF8000]"
                     >
                       <Mic className="h-3.5 w-3.5" strokeWidth={2} />
                       <span>Urdu Viva</span>

@@ -538,7 +538,7 @@ export function VivaTab({
           borderColor: "var(--app-border)",
         }}
       >
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="whitespace-nowrap rounded-[25px] bg-[#FFAE00] px-3 py-0.5 text-xs font-bold uppercase text-[#101010]">
@@ -565,7 +565,7 @@ export function VivaTab({
             </h2>
           </div>
 
-          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+          <div className="flex flex-wrap items-center gap-2">
             <FocusGuardToggle
               enabled={focusGuard.guardEnabled}
               onToggle={focusGuard.toggleGuard}

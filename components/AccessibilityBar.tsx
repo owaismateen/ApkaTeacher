@@ -156,7 +156,7 @@ export function AccessibilityBar() {
   return (
     <>
       <header
-        className="no-print sticky top-0 z-40 w-full border-b-2"
+        className="no-print sticky top-0 z-50 w-full border-b"
         style={{
           backgroundColor: "var(--app-bg)",
           borderColor: "var(--app-border)",

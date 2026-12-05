@@ -42,7 +42,7 @@ export function AccessibilityStrip() {
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="flex h-full flex-col justify-between rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 transition-colors hover:border-[#FF8000] sm:p-8">
+        <div className="flex h-full min-w-0 w-full flex-col justify-between rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 transition-colors hover:border-[#FF8000] sm:p-8">
           <div>
             <div className="mb-4 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
@@ -151,7 +151,7 @@ export function AccessibilityStrip() {
           </div>
         </div>
 
-        <div className="flex h-full flex-col justify-between rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 transition-colors hover:border-[#FF8000] sm:p-8">
+        <div className="flex h-full min-w-0 w-full flex-col justify-between rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 transition-colors hover:border-[#FF8000] sm:p-8">
           <div>
             <div className="mb-4 flex items-center gap-2.5">
               <div className="flex h-10 w-10 items-center justify-center rounded-[14px] border-2 border-[#363636] bg-[#101010] text-[#FFAE00]">

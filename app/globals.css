@@ -29,13 +29,15 @@ html[data-a11y-mode="standard"] {
 html[data-a11y-mode="dyslexia"] {
   --app-bg: #fdf6e3;
   --app-card: #f5ecd7;
-  --app-card-elevated: #ffffff;
-  --app-text: #1f2937;
+  --app-card-elevated: #f2ead7;
+  --app-text: #1a1a1a;
   --app-muted: #4b5563;
-  --app-border: #d6c7a9;
+  --app-border: #c9bfa6;
   --app-accent: #ffae00;
   --app-accent-secondary: #d97706;
   --app-btn-text: #101010;
+  --app-secondary-bg: #f2ead7;
+  --app-secondary-hover: #e6dbbe;
 }
 
 html[data-a11y-mode="low-vision"] {
@@ -88,7 +90,7 @@ button:disabled,
 html,
 body {
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 body {
@@ -129,7 +131,21 @@ html[data-a11y-mode="dyslexia"] body {
 }
 
 html[data-a11y-mode="dyslexia"] .workspace-shell .text-white {
-  color: #1f2937;
+  color: #1a1a1a;
+}
+
+html[data-a11y-mode="dyslexia"] .workspace-shell .bg-\[\#101010\],
+html[data-a11y-mode="dyslexia"] .workspace-shell .bg-\[\#161616\],
+html[data-a11y-mode="dyslexia"] .workspace-shell .bg-\[\#1A1A1A\] {
+  background-color: #f2ead7;
+  border-color: #c9bfa6;
+  color: #1a1a1a;
+}
+
+html[data-a11y-mode="dyslexia"] .workspace-shell button.bg-\[\#101010\]:hover,
+html[data-a11y-mode="dyslexia"] .workspace-shell button.bg-\[\#161616\]:hover,
+html[data-a11y-mode="dyslexia"] .workspace-shell button.bg-\[\#1A1A1A\]:hover {
+  background-color: #e6dbbe;
 }
 
 html[data-a11y-mode="dyslexia"] .workspace-shell input,

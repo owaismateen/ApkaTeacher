@@ -11,7 +11,7 @@ export default function WorkspaceLayout({
   return (
     <AuthGate>
       <div
-        className="workspace-shell min-h-screen overflow-x-hidden"
+        className="workspace-shell min-h-screen overflow-x-clip"
         style={{
           backgroundColor: "var(--app-bg)",
           color: "var(--app-text)",

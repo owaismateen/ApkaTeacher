@@ -82,6 +82,100 @@ interface GroundedSearchPayload {
 
 let searchQuotaCooldownUntil = 0;
 
+function normalizeExtractedPayload(
+  raw: Partial<ExtractedLessonPayload>,
+  fallbackTopic: string,
+  fallbackFileName: string
+): ExtractedLessonPayload {
+  const subject =
+    typeof raw.subject === "string" && raw.subject.trim()
+      ? raw.subject.trim()
+      : "General Studies";
+  const topicTitle =
+    typeof raw.topic_title === "string" && raw.topic_title.trim()
+      ? raw.topic_title.trim()
+      : fallbackTopic || fallbackFileName || "Study Summary";
+  const explanationEnglish =
+    typeof raw.explanation_english === "string" && raw.explanation_english.trim()
+      ? raw.explanation_english.trim()
+      : `Structured summary for ${topicTitle}.`;
+  const explanationUrdu =
+    typeof raw.explanation_urdu === "string" && raw.explanation_urdu.trim()
+      ? raw.explanation_urdu.trim()
+      : `${topicTitle} کا خلاصہ تیار کر لیا گیا ہے۔ نیچے اہم نکات اور سوالات دیکھیں۔`;
+  const rawChunks = Array.isArray(raw.explanation_urdu_chunks)
+    ? raw.explanation_urdu_chunks
+        .map((c) => (typeof c === "string" ? c.trim() : ""))
+        .filter(Boolean)
+    : [];
+  const explanationUrduChunks =
+    rawChunks.length > 0
+      ? rawChunks
+      : explanationUrdu
+          .split(/(?<=[۔.!؟\n])\s+/)
+          .map((c) => c.trim())
+          .filter(Boolean);
+  const explanationRomanUrdu =
+    typeof raw.explanation_roman_urdu === "string" &&
+    raw.explanation_roman_urdu.trim()
+      ? raw.explanation_roman_urdu.trim()
+      : explanationEnglish;
+  const keyTerms = Array.isArray(raw.key_terms)
+    ? raw.key_terms
+        .map((k) => (typeof k === "string" ? k.trim() : ""))
+        .filter(Boolean)
+    : [];
+  const diagramBreakdown = Array.isArray(raw.diagram_breakdown)
+    ? raw.diagram_breakdown.filter(
+        (d): d is DiagramBreakdownItem =>
+          Boolean(d && typeof d.label === "string" && d.label.trim())
+      )
+    : [];
+  const boardQuestions = Array.isArray(raw.board_questions)
+    ? raw.board_questions
+    : [];
+
+  return {
+    subject,
+    topic_title: topicTitle,
+    explanation_urdu: explanationUrdu,
+    explanation_urdu_chunks:
+      explanationUrduChunks.length > 0
+        ? explanationUrduChunks
+        : [explanationUrdu],
+    explanation_roman_urdu: explanationRomanUrdu,
+    explanation_english: explanationEnglish,
+    key_terms: keyTerms,
+    diagram_breakdown: diagramBreakdown,
+    board_questions: boardQuestions,
+    chapter_overview_urdu:
+      typeof raw.chapter_overview_urdu === "string"
+        ? raw.chapter_overview_urdu.trim()
+        : undefined,
+    chapter_overview_english:
+      typeof raw.chapter_overview_english === "string"
+        ? raw.chapter_overview_english.trim()
+        : undefined,
+    detailed_sections: Array.isArray(raw.detailed_sections)
+      ? raw.detailed_sections
+      : undefined,
+    high_yield_takeaways: Array.isArray(raw.high_yield_takeaways)
+      ? raw.high_yield_takeaways
+      : undefined,
+    audio_recap_urdu:
+      typeof raw.audio_recap_urdu === "string"
+        ? raw.audio_recap_urdu.trim()
+        : undefined,
+  };
+}
+
+function isRetryableScanError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || "");
+  return /5\d\d|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|Unable to parse structured JSON|empty response|TIMEOUT|fetch failed/i.test(
+    msg
+  );
+}
+
 function stripDataUrlPrefix(base64Input: string): string {
   const commaIdx = base64Input.indexOf(",");
   if (base64Input.startsWith("data:") && commaIdx !== -1) {
@@ -889,24 +983,48 @@ Return ONLY valid JSON:
       extractedText,
     });
 
-    const step1Promise = generateContentResilient({
-      preferFast: true,
-      timeoutMs: 18000,
-      contents: step1Contents,
-      config: {
-        thinkingConfig: { thinkingBudget: 0 },
-        maxOutputTokens: isLengthyChapter ? 3072 : 1400,
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: schemaProperties,
-          required: requiredFields,
+    const runStep1Once = async (): Promise<ExtractedLessonPayload> => {
+      const response = await generateContentResilient({
+        preferFast: true,
+        timeoutMs: 18000,
+        contents: step1Contents,
+        config: {
+          thinkingConfig: { thinkingBudget: 0 },
+          maxOutputTokens: isLengthyChapter ? 3072 : 1400,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: schemaProperties,
+            required: requiredFields,
+          },
         },
-      },
-    });
+      });
+      const lessonRaw = response.text;
+      if (!lessonRaw || !lessonRaw.trim()) {
+        throw new Error(
+          "Gemini returned an empty response during lesson extraction."
+        );
+      }
+      const parsed = extractJsonFromText<Partial<ExtractedLessonPayload>>(
+        lessonRaw
+      );
+      return normalizeExtractedPayload(parsed, sampleTopic, fileName);
+    };
+
+    const runStep1WithRetry = async (): Promise<ExtractedLessonPayload> => {
+      try {
+        return await runStep1Once();
+      } catch (firstErr) {
+        if (!isRetryableScanError(firstErr)) {
+          throw firstErr;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        return runStep1Once();
+      }
+    };
 
     const [step1Outcome, parallelSearchOutcome] = await Promise.allSettled([
-      step1Promise,
+      runStep1WithRetry(),
       searchSeed ? runGroundedSearch(searchSeed) : Promise.resolve(null),
     ]);
 
@@ -914,13 +1032,7 @@ Return ONLY valid JSON:
       throw step1Outcome.reason;
     }
 
-    const step1Response = step1Outcome.value;
-    const lessonRaw = step1Response.text;
-    if (!lessonRaw) {
-      throw new Error("Gemini returned an empty response during lesson extraction.");
-    }
-
-    const extracted = extractJsonFromText<ExtractedLessonPayload>(lessonRaw);
+    const extracted = step1Outcome.value;
 
     let searchData =
       parallelSearchOutcome.status === "fulfilled" && parallelSearchOutcome.value

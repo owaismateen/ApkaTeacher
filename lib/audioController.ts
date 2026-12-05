@@ -233,8 +233,13 @@ class AudioControllerSingleton {
     lang: "ur" | "en",
     emotion: TeacherEmotion,
     speed: TtsPlaybackSpeed,
-    isPrefetch = false
+    isPrefetch = false,
+    expectedSession?: number
   ): Promise<CachedClipEntry | null> {
+    if (typeof expectedSession === "number" && this.sessionId !== expectedSession) {
+      return null;
+    }
+
     const key = this.buildCacheKey(text, lang, emotion, speed);
     const cached = this.clipCache.get(key);
     if (cached) {
@@ -243,7 +248,11 @@ class AudioControllerSingleton {
 
     const existingPromise = this.inFlightRequests.get(key);
     if (existingPromise) {
-      return existingPromise;
+      const existingResult = await existingPromise;
+      if (typeof expectedSession === "number" && this.sessionId !== expectedSession) {
+        return null;
+      }
+      return existingResult;
     }
 
     const controller = new AbortController();
@@ -266,7 +275,10 @@ class AudioControllerSingleton {
           }),
         });
 
-        if (controller.signal.aborted) {
+        if (
+          controller.signal.aborted ||
+          (typeof expectedSession === "number" && this.sessionId !== expectedSession)
+        ) {
           return null;
         }
 
@@ -281,22 +293,35 @@ class AudioControllerSingleton {
           speedApplied?: boolean;
         };
 
-        if (controller.signal.aborted) {
+        if (
+          controller.signal.aborted ||
+          (typeof expectedSession === "number" && this.sessionId !== expectedSession)
+        ) {
           return null;
         }
 
-        if (data.fallback || !data.audioBase64) {
+        if (data.fallback || !data.audioBase64 || !data.audioBase64.trim()) {
           return { fallback: true };
         }
 
         const mime = data.mimeType || "audio/mpeg";
         const binaryString = atob(data.audioBase64);
+        if (binaryString.length === 0) {
+          return { fallback: true };
+        }
         const bytes = new Uint8Array(binaryString.length);
         for (let i = 0; i < binaryString.length; i++) {
           bytes[i] = binaryString.charCodeAt(i);
         }
         const blob = new Blob([bytes], { type: mime });
         const objectUrl = URL.createObjectURL(blob);
+        if (
+          controller.signal.aborted ||
+          (typeof expectedSession === "number" && this.sessionId !== expectedSession)
+        ) {
+          URL.revokeObjectURL(objectUrl);
+          return null;
+        }
         const entry: CachedClipEntry = {
           fallback: false,
           objectUrl,
@@ -432,13 +457,23 @@ class AudioControllerSingleton {
           return;
         }
         settled = true;
+        utterance.onend = null;
+        utterance.onerror = null;
         if (this.activeStepResolver === cancelResolver) {
           this.activeStepResolver = null;
+        }
+        if (!ok && this.sessionId === expectedSession) {
+          this.setSpeaking(false);
         }
         resolve(ok && this.sessionId === expectedSession);
       };
 
-      const cancelResolver = () => finish(false);
+      const cancelResolver = () => {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {}
+        finish(false);
+      };
       this.activeStepResolver = cancelResolver;
 
       utterance.onend = () => finish(true);
@@ -481,6 +516,7 @@ class AudioControllerSingleton {
       this.currentAudio = audio;
 
       let settled = false;
+      let fallbackTried = false;
       const finish = (ok: boolean) => {
         if (settled) {
           return;
@@ -494,14 +530,31 @@ class AudioControllerSingleton {
         }
         audio.onended = null;
         audio.onerror = null;
+        if (!ok && this.sessionId === expectedSession) {
+          this.setSpeaking(false);
+        }
         resolve(ok && this.sessionId === expectedSession);
+      };
+
+      const triggerSingleFallback = () => {
+        if (fallbackTried || this.sessionId !== expectedSession) {
+          finish(false);
+          return;
+        }
+        fallbackTried = true;
+        void this.speakBrowserFallback(
+          chunkText,
+          lang,
+          speed,
+          expectedSession
+        ).then((fallbackOk) => finish(fallbackOk));
       };
 
       const cancelResolver = () => finish(false);
       this.activeStepResolver = cancelResolver;
 
       audio.onended = () => finish(true);
-      audio.onerror = () => finish(false);
+      audio.onerror = () => triggerSingleFallback();
 
       audio.play().catch((err) => {
         if (this.sessionId !== expectedSession) {
@@ -514,12 +567,7 @@ class AudioControllerSingleton {
           finish(false);
           return;
         }
-        void this.speakBrowserFallback(
-          chunkText,
-          lang,
-          speed,
-          expectedSession
-        ).then((fallbackOk) => finish(fallbackOk));
+        triggerSingleFallback();
       });
     });
   }
@@ -556,7 +604,8 @@ class AudioControllerSingleton {
         lang,
         resolvedEmotion,
         resolvedSpeed,
-        false
+        false,
+        activeSession
       );
 
       if (this.pendingQueue.length > 1) {
@@ -565,7 +614,8 @@ class AudioControllerSingleton {
           lang,
           resolvedEmotion,
           resolvedSpeed,
-          false
+          false,
+          activeSession
         );
       }
 
@@ -592,7 +642,8 @@ class AudioControllerSingleton {
             lang,
             resolvedEmotion,
             resolvedSpeed,
-            false
+            false,
+            activeSession
           );
         }
 

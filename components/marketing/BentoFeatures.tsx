@@ -35,8 +35,8 @@ export function BentoFeatures() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-        <div className="flex flex-col justify-between rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 transition-colors hover:border-[#FF8000] md:col-span-2">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div className="flex min-w-0 w-full flex-col justify-between rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 transition-colors hover:border-[#FF8000] md:col-span-2 lg:col-span-2">
           <div>
             <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-[14px] border-2 border-[#363636] bg-[#101010] text-[#FFAE00]">
               <Camera className="h-5 w-5" strokeWidth={2} />
@@ -62,7 +62,7 @@ export function BentoFeatures() {
           </div>
         </div>
 
-        <div className="flex flex-col justify-between rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 transition-colors hover:border-[#FF8000]">
+        <div className="flex min-w-0 w-full flex-col justify-between rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 transition-colors hover:border-[#FF8000]">
           <div>
             <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-[14px] border-2 border-[#363636] bg-[#101010] text-[#FFAE00]">
               <Mic className="h-5 w-5" strokeWidth={2} />
@@ -88,7 +88,7 @@ export function BentoFeatures() {
           </div>
         </div>
 
-        <div className="flex flex-col justify-between rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 transition-colors hover:border-[#FF8000]">
+        <div className="flex min-w-0 w-full flex-col justify-between rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 transition-colors hover:border-[#FF8000]">
           <div>
             <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-[14px] border-2 border-[#363636] bg-[#101010] text-[#FFAE00]">
               <CheckCircle2 className="h-5 w-5" strokeWidth={2} />
@@ -114,7 +114,7 @@ export function BentoFeatures() {
           </div>
         </div>
 
-        <div className="flex flex-col justify-between rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 transition-colors hover:border-[#FF8000]">
+        <div className="flex min-w-0 w-full flex-col justify-between rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 transition-colors hover:border-[#FF8000]">
           <div>
             <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-[14px] border-2 border-[#363636] bg-[#101010] text-[#FFAE00]">
               <MessageSquare className="h-5 w-5" strokeWidth={2} />
@@ -139,7 +139,7 @@ export function BentoFeatures() {
           </div>
         </div>
 
-        <div className="flex flex-col justify-between rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 transition-colors hover:border-[#FF8000]">
+        <div className="flex min-w-0 w-full flex-col justify-between rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 transition-colors hover:border-[#FF8000]">
           <div>
             <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-[14px] border-2 border-[#363636] bg-[#101010] text-[#FFAE00]">
               <ShieldAlert className="h-5 w-5" strokeWidth={2} />
@@ -158,7 +158,7 @@ export function BentoFeatures() {
           </div>
         </div>
 
-        <div className="flex flex-col justify-between rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 transition-colors hover:border-[#FF8000] md:col-span-3 lg:col-span-3">
+        <div className="flex min-w-0 w-full flex-col justify-between rounded-[25px] border-2 border-[#363636] bg-[#161616] p-6 transition-colors hover:border-[#FF8000] md:col-span-2 lg:col-span-3">
           <div>
             <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-[14px] border-2 border-[#363636] bg-[#101010] text-[#FFAE00]">
               <BarChart3 className="h-5 w-5" strokeWidth={2} />

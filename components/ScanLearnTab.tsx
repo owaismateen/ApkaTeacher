@@ -127,22 +127,51 @@ function highlightKeyTerms(text: string, terms: string[]) {
   });
 }
 
+function encodeCanvasJpegUnderLimit(
+  source: HTMLImageElement | HTMLVideoElement,
+  rawW: number,
+  rawH: number,
+  maxBytes = 900_000
+): string {
+  const dimSteps = [768, 640, 512];
+  const qualitySteps = [0.65, 0.5, 0.38];
+
+  let lastDataUrl = "";
+  for (const maxDim of dimSteps) {
+    const scale = Math.min(1, maxDim / Math.max(1, rawW, rawH));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(rawW * scale));
+    canvas.height = Math.max(1, Math.round(rawH * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      return lastDataUrl;
+    }
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+
+    for (const q of qualitySteps) {
+      lastDataUrl = canvas.toDataURL("image/jpeg", q);
+      const base64Part = lastDataUrl.split(",")[1] || lastDataUrl;
+      const approxBytes = Math.round((base64Part.length * 3) / 4);
+      if (approxBytes <= maxBytes) {
+        return lastDataUrl;
+      }
+    }
+  }
+  return lastDataUrl;
+}
+
 function compressImageDataUrl(rawDataUrl: string): Promise<string> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const maxDim = 768;
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      const ctx = canvas.getContext("2d");
-      if (!ctx) {
-        resolve(rawDataUrl);
-        return;
-      }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL("image/jpeg", 0.65));
+      const encoded = encodeCanvasJpegUnderLimit(
+        img,
+        img.width || 768,
+        img.height || 768
+      );
+      resolve(encoded || rawDataUrl);
     };
     img.onerror = () => resolve(rawDataUrl);
     img.src = rawDataUrl;
@@ -813,23 +842,16 @@ export function ScanLearnTab({
     }
     const rawW = video.videoWidth || 1280;
     const rawH = video.videoHeight || 720;
-    const maxDim = 768;
-    const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
-
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(rawW * scale));
-    canvas.height = Math.max(1, Math.round(rawH * scale));
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
+    const dataUrl = encodeCanvasJpegUnderLimit(video, rawW, rawH);
+    if (!dataUrl) {
       return;
     }
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.65);
     stopCameraStream();
+    const base64Part = dataUrl.split(",")[1] || dataUrl;
     setSelectedFile({
       badge: "IMAGE",
       name: "Captured Photo.jpg",
-      sizeLabel: formatFileSize(Math.round((dataUrl.length * 3) / 4)),
+      sizeLabel: formatFileSize(Math.round((base64Part.length * 3) / 4)),
       imageUrl: dataUrl,
     });
     if (scanMode === "check") {
@@ -1504,9 +1526,37 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
         {scanError && (
           <div
             role="alert"
-            className="mt-4 rounded-[25px] border-2 border-[#363636] border-red-500/60 bg-red-500/10 px-4 py-3 text-sm text-red-400"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[25px] border-2 border-red-500/60 bg-red-500/10 px-4 py-3 text-sm text-red-400"
           >
-            {scanError}
+            <span>{scanError}</span>
+            {(selectedFile?.imageUrl || typedTopic.trim()) && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => {
+                  if (selectedFile?.imageUrl) {
+                    if (scanMode === "check") {
+                      void runCheckWork({
+                        fileBase64: selectedFile.imageUrl,
+                        mimeType: "image/jpeg",
+                        problemStatement: problemStatement.trim() || undefined,
+                        solutionText: solutionText.trim() || undefined,
+                      });
+                    } else {
+                      void runScan({
+                        imageBase64: selectedFile.imageUrl,
+                        mimeType: "image/jpeg",
+                      });
+                    }
+                  } else if (typedTopic.trim()) {
+                    void runScan({ sampleTopic: typedTopic.trim() });
+                  }
+                }}
+                className="inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-[20px] bg-[#FFAE00] px-3.5 text-xs font-bold text-[#101010] transition hover:bg-[#FF8000] disabled:opacity-50"
+              >
+                Try Again
+              </button>
+            )}
           </div>
         )}
       </section>

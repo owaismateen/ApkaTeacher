@@ -248,29 +248,59 @@ export async function generateContentResilient(
   throw formatGeminiError(lastError);
 }
 
+function tryParseJsonCandidate<T>(candidate: string): T | null {
+  try {
+    return JSON.parse(candidate) as T;
+  } catch {
+    try {
+      const sanitized = candidate
+        .replace(/,\s*([}\]])/g, "$1")
+        .replace(/[\u201C\u201D]/g, '"')
+        .replace(/[\u2018\u2019]/g, "'");
+      return JSON.parse(sanitized) as T;
+    } catch {
+      return null;
+    }
+  }
+}
+
 export function extractJsonFromText<T>(rawText: string): T {
   const trimmed = rawText.trim();
 
-  try {
-    return JSON.parse(trimmed) as T;
-  } catch {
-    const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-    if (fencedMatch && fencedMatch[1]) {
-      return JSON.parse(fencedMatch[1].trim()) as T;
-    }
-
-    const firstBrace = trimmed.indexOf("{");
-    const lastBrace = trimmed.lastIndexOf("}");
-    if (firstBrace !== -1 && lastBrace > firstBrace) {
-      return JSON.parse(trimmed.slice(firstBrace, lastBrace + 1)) as T;
-    }
-
-    const firstBracket = trimmed.indexOf("[");
-    const lastBracket = trimmed.lastIndexOf("]");
-    if (firstBracket !== -1 && lastBracket > firstBracket) {
-      return JSON.parse(trimmed.slice(firstBracket, lastBracket + 1)) as T;
-    }
-
-    throw new Error("Unable to parse structured JSON from model output.");
+  const direct = tryParseJsonCandidate<T>(trimmed);
+  if (direct !== null) {
+    return direct;
   }
+
+  const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fencedMatch && fencedMatch[1]) {
+    const fencedParsed = tryParseJsonCandidate<T>(fencedMatch[1].trim());
+    if (fencedParsed !== null) {
+      return fencedParsed;
+    }
+  }
+
+  const firstBrace = trimmed.indexOf("{");
+  const lastBrace = trimmed.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    const objectParsed = tryParseJsonCandidate<T>(
+      trimmed.slice(firstBrace, lastBrace + 1)
+    );
+    if (objectParsed !== null) {
+      return objectParsed;
+    }
+  }
+
+  const firstBracket = trimmed.indexOf("[");
+  const lastBracket = trimmed.lastIndexOf("]");
+  if (firstBracket !== -1 && lastBracket > firstBracket) {
+    const arrayParsed = tryParseJsonCandidate<T>(
+      trimmed.slice(firstBracket, lastBracket + 1)
+    );
+    if (arrayParsed !== null) {
+      return arrayParsed;
+    }
+  }
+
+  throw new Error("Unable to parse structured JSON from model output.");
 }
