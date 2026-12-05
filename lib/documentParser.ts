@@ -126,7 +126,7 @@ export async function parseStudyDocument(
 
   if (file.size > MAX_DOCUMENT_BYTES) {
     throw new Error(
-      `This file is ${fileSizeLabel}, which exceeds the 20 MB limit. Please upload a document under 20 MB.`
+      `This file is ${fileSizeLabel}, which exceeds the 3 MB limit. Please upload a document under 3 MB.`
     );
   }
 
@@ -268,6 +268,6 @@ export async function parseStudyDocument(
   }
 
   throw new Error(
-    "Unsupported document format. Please upload PDF, DOCX, PPTX, TXT, or MD files (up to 20 MB)."
+    "Unsupported document format. Please upload PDF, DOCX, PPTX, TXT, or MD files (Max 3 MB)."
   );
 }

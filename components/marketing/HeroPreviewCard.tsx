@@ -28,8 +28,8 @@ export function HeroPreviewCard() {
       onMouseLeave={() => setIsPaused(false)}
       className="flex flex-col rounded-[25px] border-2 border-[#363636] bg-[#161616] p-5 transition-colors hover:border-[#FF8000] sm:p-6"
     >
-      <div className="mb-4 flex items-center justify-between border-b-2 border-[#363636] pb-3">
-        <div className="flex items-center gap-1.5 rounded-[20px] bg-[#101010] p-1 border-2 border-[#363636]">
+      <div className="mb-4 flex flex-col items-start gap-2.5 border-b-2 border-[#363636] pb-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-1 rounded-[20px] border-2 border-[#363636] bg-[#101010] p-1">
           <button
             type="button"
             onClick={() => setActiveTab("scan")}

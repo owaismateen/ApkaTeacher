@@ -10,10 +10,11 @@ export function Footer() {
   return (
     <footer className="w-full border-t-2 border-[#363636] bg-[#101010] py-10">
       <div className="mx-auto flex max-w-6xl flex-col items-center gap-6 px-4 text-center sm:px-6 md:flex-row md:items-center md:justify-between md:text-left">
-        <div className="flex min-w-0 flex-col items-center gap-1.5 md:items-start">
+        <div className="flex min-w-0 flex-col items-center gap-1.5 text-center md:items-start md:text-left">
           <BrandLogo
             size="sm"
             subtitle="Your Bilingual Urdu & English AI Study Partner."
+            centeredOnMobile
           />
           <p className="mt-1 text-xs text-[#A0A0A0]">
             Built by{" "}

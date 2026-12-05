@@ -5,6 +5,7 @@ interface BrandLogoProps {
   subtitle?: string;
   className?: string;
   href?: string;
+  centeredOnMobile?: boolean;
 }
 
 export function BrandLogo({
@@ -12,6 +13,7 @@ export function BrandLogo({
   subtitle,
   className = "",
   href = "https://aapka-teacher.vercel.app/",
+  centeredOnMobile = false,
 }: BrandLogoProps) {
   const boxSize =
     size === "sm"
@@ -77,7 +79,11 @@ export function BrandLogo({
           Aapka Teacher
         </span>
         {subtitle && (
-          <span className="block truncate text-xs text-[#A0A0A0]">
+          <span
+            className={`block text-xs text-[#A0A0A0] ${
+              centeredOnMobile ? "whitespace-normal" : "truncate"
+            }`}
+          >
             {subtitle}
           </span>
         )}
@@ -85,11 +91,15 @@ export function BrandLogo({
     </>
   );
 
+  const layoutClasses = centeredOnMobile
+    ? "inline-flex flex-col items-center gap-2.5 text-center md:flex-row md:items-center md:text-left"
+    : "inline-flex items-center gap-2.5";
+
   if (href) {
     return (
       <a
         href={href}
-        className={`inline-flex items-center gap-2.5 ${className}`}
+        className={`${layoutClasses} ${className}`}
       >
         {content}
       </a>
@@ -97,7 +107,7 @@ export function BrandLogo({
   }
 
   return (
-    <div className={`inline-flex items-center gap-2.5 ${className}`}>
+    <div className={`${layoutClasses} ${className}`}>
       {content}
     </div>
   );

@@ -64,17 +64,17 @@ export function Hero() {
             </div>
           )}
 
-          <div className="mt-10 flex flex-wrap items-center gap-3 border-t-2 border-[#363636] pt-6">
+          <div className="mt-10 flex flex-wrap items-center gap-x-4 gap-y-2 border-t-2 border-[#363636] pt-6">
             <div className="flex items-center gap-1.5 text-xs font-medium text-[#A0A0A0]">
               <Volume2 className="h-4 w-4 text-[#FFAE00]" strokeWidth={2} />
               <span>Voice Tutor</span>
             </div>
-            <span className="text-[#363636]">•</span>
+            <span className="hidden text-[#363636] sm:inline">•</span>
             <div className="flex items-center gap-1.5 text-xs font-medium text-[#A0A0A0]">
               <Mic className="h-4 w-4 text-[#FFAE00]" strokeWidth={2} />
               <span>Viva Practice</span>
             </div>
-            <span className="text-[#363636]">•</span>
+            <span className="hidden text-[#363636] sm:inline">•</span>
             <div className="flex items-center gap-1.5 text-xs font-medium text-[#A0A0A0]">
               <Smartphone className="h-4 w-4 text-[#FFAE00]" strokeWidth={2} />
               <span>Installable App (PWA)</span>

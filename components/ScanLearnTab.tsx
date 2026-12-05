@@ -1152,7 +1152,7 @@ Revision tip: ${activeCheckResult.quick_revision_tip}`,
               color: "var(--app-muted)",
             }}
           >
-            JPG, PNG, PDF, DOCX, PPTX · Max 20MB
+            JPG, PNG, PDF, DOCX, PPTX · Max 3 MB
           </span>
 
           <div className="mt-5 grid w-full max-w-sm grid-cols-2 gap-2.5">

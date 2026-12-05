@@ -11,6 +11,8 @@ import {
   X,
 } from "lucide-react";
 import { useAccessibility } from "@/components/AccessibilityProvider";
+import { enterAsGuest } from "@/lib/auth/guest";
+import { saveLocalStudentProfile } from "@/lib/auth/student-id";
 import { getBrowserSupabase } from "@/lib/auth/supabase-browser";
 import type { StudentProfile } from "@/types";
 
@@ -117,6 +119,31 @@ export function OnboardingCard({
     setStudyGoal(latestMeta.studyGoal);
     setError(null);
     setIsEditMode(false);
+  };
+
+  const handleSkipAsGuest = () => {
+    const guestId = enterAsGuest();
+    const guestProfile = saveLocalStudentProfile({
+      id: guestId,
+      name: "Student",
+      grade: "Student",
+      board: "General",
+      accessibility_mode: mode,
+    });
+    if (typeof window !== "undefined") {
+      localStorage.setItem(
+        "aapka_teacher_onboarding_meta",
+        JSON.stringify({
+          role: "Student",
+          gradeLevel: "Student",
+          primarySubject: "",
+          studyGoal: "",
+        })
+      );
+    }
+    setStudent(guestProfile);
+    announce("Entered guest mode as Student.");
+    onClose?.();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -400,7 +427,7 @@ export function OnboardingCard({
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
+              <div className="min-w-0 w-full">
                 <label
                   htmlFor="learner-full-name"
                   className="mb-1.5 block text-xs font-semibold uppercase tracking-wider"
@@ -427,7 +454,7 @@ export function OnboardingCard({
                 />
               </div>
 
-              <div>
+              <div className="min-w-0 w-full">
                 <label
                   htmlFor="learner-role"
                   className="mb-1.5 block text-xs font-semibold uppercase tracking-wider"
@@ -452,7 +479,7 @@ export function OnboardingCard({
                 />
               </div>
 
-              <div>
+              <div className="min-w-0 w-full">
                 <label
                   htmlFor="learner-studying"
                   className="mb-1.5 block text-xs font-semibold uppercase tracking-wider"
@@ -477,7 +504,7 @@ export function OnboardingCard({
                 />
               </div>
 
-              <div>
+              <div className="min-w-0 w-full">
                 <label
                   htmlFor="learner-subject"
                   className="mb-1.5 block text-xs font-semibold uppercase tracking-wider"
@@ -580,15 +607,31 @@ export function OnboardingCard({
             </div>
 
             {!isEditing && (
-              <p
-                className="flex items-center justify-center gap-1.5 text-xs"
-                style={{ color: "var(--app-muted)" }}
-              >
-                <ShieldCheck className="h-4 w-4 shrink-0 text-[#FFAE00]" strokeWidth={2} />
-                <span>
-                  Tailored Urdu &amp; English explanations saved automatically
-                </span>
-              </p>
+              <div className="space-y-3 pt-1">
+                <button
+                  type="button"
+                  onClick={handleSkipAsGuest}
+                  disabled={isSubmitting}
+                  className="inline-flex h-10 w-full items-center justify-center whitespace-nowrap rounded-[25px] border-2 px-5 text-sm font-medium transition hover:border-[#FFAE00] disabled:opacity-50"
+                  style={{
+                    backgroundColor: "var(--app-card-elevated)",
+                    borderColor: "var(--app-border)",
+                    color: "var(--app-text)",
+                  }}
+                >
+                  Skip &amp; Continue as Guest
+                </button>
+
+                <p
+                  className="flex items-center justify-center gap-1.5 text-center text-xs"
+                  style={{ color: "var(--app-muted)" }}
+                >
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-[#FFAE00]" strokeWidth={2} />
+                  <span>
+                    Tailored Urdu &amp; English explanations saved automatically
+                  </span>
+                </p>
+              </div>
             )}
           </form>
         )}
